@@ -39,6 +39,7 @@ seconds while the Whisper model loads.
 | Control | Key | Action |
 |---|---|---|
 | 回答する | Ctrl+Alt+Q | Draft an answer to the latest question now |
+| text box | Enter | Ask a typed question or leave a note in the same session (works while listening is paused) |
 | 聞き取り switch | tray menu | Pause / resume listening (paused audio is discarded) |
 | 自動回答 switch | Ctrl+Alt+A | Toggle automatic answers |
 | close button | Ctrl+Alt+H | Hide to the notification area (or the taskbar if close-to-tray is off) |

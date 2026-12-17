@@ -3,7 +3,9 @@ import json
 import time
 import urllib.request
 
+TYPED = "[入力]"
 FIRST_TURN = """これから会議の文字起こしを少しずつ送ります。[相手] は会議の相手、[自分] は私の発言です。
+[入力] は私が会議中に文字で打った質問かメモで、相手には聞こえていません。
 あなたの役目は、相手の質問に私がその場で口に出せる回答案を出すことです。
 - 1行目に結論を一文で。続けて根拠や補足を最大3行。
 - 根拠のない推測はしない。分からなければ「確認して後で回答します」とし、確認すべき点を1行で示す。
@@ -12,6 +14,8 @@ FIRST_TURN = """これから会議の文字起こしを少しずつ送ります�
 
 ASK = """
 直近の相手の質問への回答案を出してください。"""
+ASK_TYPED = """
+最後の [入力] に答えてください。質問なら会議の流れを踏まえて簡潔に答え、メモなら「記録しました」とだけ返してください。"""
 
 
 def build_message(new_lines, context, first):
@@ -21,7 +25,7 @@ def build_message(new_lines, context, first):
         if context:
             parts.append("前提資料:\n" + context)
     parts.append("文字起こし（前回からの追加分）:\n" + ("\n".join(new_lines) or "（追加なし）"))
-    parts.append(ASK)
+    parts.append(ASK_TYPED if any(ln.startswith(TYPED) for ln in new_lines) else ASK)
     return "\n".join(parts)
 
 

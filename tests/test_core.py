@@ -49,6 +49,12 @@ def test_first_message_carries_instructions_and_context_only_once():
     assert "資料本文" not in later and "[相手] 次ですか" in later
 
 
+def test_typed_input_asks_for_an_answer_to_it_instead_of_the_remote_question():
+    spoken = build_message(["[相手] 次ですか"], "", first=False)
+    typed = build_message(["[相手] 次ですか", "[入力] IRQL って何？"], "", first=False)
+    assert "最後の [入力] に答えて" in typed and "最後の [入力] に答えて" not in spoken
+
+
 class Clock:
     def __init__(self):
         self.t = 0.0

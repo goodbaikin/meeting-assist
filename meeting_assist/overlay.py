@@ -20,15 +20,15 @@ SWP_REFRESH_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020  # NOSIZE|NOMOVE|
 FONT = "Yu Gothic UI"
 
 PALETTES = {
-    "dark": {"window": "#1c1c1c", "panel": "#2b2b2b", "text": "#f3f3f3", "sub": "#a0a0a0", "相手": "#60cdff", "自分": "#c8c8c8"},
-    "light": {"window": "#fafafa", "panel": "#ffffff", "text": "#1b1b1b", "sub": "#5f5f5f", "相手": "#005fb8", "自分": "#5d5d5d"},
+    "dark": {"window": "#1c1c1c", "panel": "#2b2b2b", "text": "#f3f3f3", "sub": "#a0a0a0", "相手": "#60cdff", "自分": "#c8c8c8", "入力": "#f7b500"},
+    "light": {"window": "#fafafa", "panel": "#ffffff", "text": "#1b1b1b", "sub": "#5f5f5f", "相手": "#005fb8", "自分": "#5d5d5d", "入力": "#9d5d00"},
 }
 STATE_COLORS = {"loading": "#a0a0a0", "listening": "#6ccb5f", "paused": "#a0a0a0",
                 "busy": "#f7b500", "error": "#ff6b6b"}
 
 
 class Window:
-    def __init__(self, width=560, height=420, lines=4):
+    def __init__(self, width=560, height=460, lines=4):
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
         self.events = queue.Queue()
         self.root = tk.Tk()
@@ -63,16 +63,37 @@ class Window:
         # bottom rows first, so a long answer can never push them out of the window
         self.bar = ttk.Frame(tab)
         self.bar.pack(side="bottom", fill="x", pady=(8, 0))
+        self.input = ttk.Entry(tab, font=(FONT, 10))
+        self.input.pack(side="bottom", fill="x", pady=(8, 0))
         self.transcript = tk.Text(tab, height=self.max_lines, wrap="char", font=(FONT, 9),
                                   relief="flat", borderwidth=0, highlightthickness=0, padx=8, pady=4,
                                   state="disabled", cursor="arrow")
         self.transcript.pack(side="bottom", fill="x", pady=(8, 0))
         self.answer = tk.Text(tab, wrap="char", font=(FONT, 13), height=4, relief="flat", borderwidth=0,
-                              highlightthickness=0, padx=12, pady=10, spacing2=2)
+                              highlightthickness=0, padx=12, pady=10, spacing2=2, state="disabled")
         self.answer.pack(fill="both", expand=True, pady=(8, 0))
+        # read-only, but keep it focusable so the answer can still be selected and copied
+        self.answer.bind("<1>", lambda e: self.answer.focus_set())
 
-    def add_controls(self, on_answer, listening, auto):
-        """listening / auto: (BooleanVar, callback) pairs for the two switches."""
+    def add_controls(self, on_answer, listening, auto, on_text):
+        """listening / auto: (BooleanVar, callback) pairs; on_text(str) gets typed input."""
+        self.placeholder_on = False
+
+        def clear_placeholder(_=None):
+            if self.placeholder_on:
+                self.input.delete(0, "end")
+                self.input.config(foreground=self.palette["text"])
+                self.placeholder_on = False
+
+        def send(_=None):
+            text = self.input.get().strip()
+            if text and not self.placeholder_on:
+                self.input.delete(0, "end")
+                on_text(text)
+
+        self.input.bind("<FocusIn>", clear_placeholder)
+        self.input.bind("<FocusOut>", lambda _: self._show_placeholder())
+        self.input.bind("<Return>", send)
         ttk.Button(self.bar, text="回答する  Ctrl+Alt+Q", style="Accent.TButton",
                    command=on_answer).pack(side="left")
         for text, (var, command) in (("自動回答", auto), ("聞き取り", listening)):
@@ -90,10 +111,14 @@ class Window:
         for w in (self.answer, self.transcript):
             w.config(bg=p["panel"], fg=p["text"], insertbackground=p["text"])
         self.transcript.config(fg=p["sub"])
-        for label in ("相手", "自分"):
+        for label in ("相手", "自分", "入力"):
             self.transcript.tag_config(label, foreground=p[label], font=(FONT, 9, "bold"))
         self.status.config(foreground=p["sub"])
         self.palette = p
+        if self.placeholder_on:
+            self.input.config(foreground=p["sub"])
+        elif self.focus_get_safe() is not self.input:
+            self._show_placeholder()
         self.root.attributes("-topmost", window_cfg["topmost"])
         self.root.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
@@ -110,11 +135,27 @@ class Window:
         if state:
             self.dot.config(foreground=STATE_COLORS[state])
 
+    def _show_placeholder(self):
+        if not self.input.get():
+            self.input.insert(0, "文字で質問・メモ（Enter で送信）")
+            self.input.config(foreground=self.palette["sub"])
+            self.placeholder_on = True
+
+    def focus_get_safe(self):
+        try:
+            return self.root.focus_get()
+        except KeyError:  # focus is in a dialog Tk does not know
+            return None
+
     def clear_answer(self):
+        self.answer.config(state="normal")
         self.answer.delete("1.0", "end")
+        self.answer.config(state="disabled")
 
     def append_answer(self, text):
+        self.answer.config(state="normal")
         self.answer.insert("end", text)
+        self.answer.config(state="disabled")
         self.answer.see("end")
 
     def add_line(self, label, text):

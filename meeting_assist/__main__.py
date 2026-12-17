@@ -68,7 +68,7 @@ class App:
 
     def start(self):
         self.ui.add_controls(self.trigger, (self.listen_var, self.on_listen_switch),
-                             (self.auto_var, self.on_auto_switch))
+                             (self.auto_var, self.on_auto_switch), self.on_text)
         speakers, mics = audio.device_names()
         self.settings_tab = SettingsTab(self.ui.settings_tab, self.cfg, speakers, mics, self.save_settings)
         self.apply_window()
@@ -146,16 +146,26 @@ class App:
             text = asr(utterance)
             if not text or not self.listening.is_set():
                 continue
-            line = f"[{label}] {text}"
+            self.record(label, text)
+            if self.auto and label == "相手" and is_question(text):
+                self.trigger()
+
+    def record(self, label, text):
+        """Add a transcript line from any thread: meeting state, log file and window."""
+        line = f"[{label}] {text}"
+        with self.lock:
             if self.meeting.add(line):
                 self.log.close()
                 self.log = self.open_transcript()
                 self.status("長い空白のあとなので、新しい会議として扱います")
             self.log.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
             self.log.flush()
-            self.ui.post(lambda lb=label, tx=text: self.ui.add_line(lb, tx))
-            if self.auto and label == "相手" and is_question(text):
-                self.trigger()
+        self.ui.post(lambda: self.ui.add_line(label, text))
+
+    def on_text(self, text):
+        """Typed question or note: always answered, even while listening is paused."""
+        self.record("入力", text)
+        self.trigger()
 
     def on_auto_switch(self):
         self.auto = self.auto_var.get()
