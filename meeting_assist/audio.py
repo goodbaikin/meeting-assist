@@ -1,0 +1,89 @@
+"""Capture the remote side (speaker loopback) and my mic, then transcribe utterances."""
+import ctypes
+import os
+import sys
+import threading
+
+import numpy as np
+import soundcard as sc  # must initialise COM before anything else does on this thread
+
+from .segmenter import Segmenter
+
+RATE = 16000
+FRAME = RATE // 10
+HALLUCINATIONS = ("ご視聴ありがとうございました", "チャンネル登録よろしくお願いします")
+
+
+def _add_cuda_dll_dirs():
+    """ctranslate2 loads cuBLAS/cuDNN by name; the pip wheels (or the exe bundle) keep them under nvidia/."""
+    root = os.path.join(getattr(sys, "_MEIPASS", os.path.join(sys.prefix, "Lib", "site-packages")), "nvidia")
+    for pkg in ("cublas", "cudnn"):
+        path = os.path.join(root, pkg, "bin")
+        if os.path.isdir(path):
+            os.add_dll_directory(path)
+            os.environ["PATH"] = path + os.pathsep + os.environ["PATH"]
+
+
+def _pick(devices, name):
+    if not name:
+        return None
+    for d in devices:
+        if name.lower() in d.name.lower():
+            return d
+    raise SystemExit(f"audio device not found: {name!r}; available: {[d.name for d in devices]}")
+
+
+def open_sources(speaker_name="", mic_name=""):
+    speaker = _pick(sc.all_speakers(), speaker_name) or sc.default_speaker()
+    loopback = sc.get_microphone(speaker.name, include_loopback=True)
+    mic = _pick(sc.all_microphones(), mic_name) or sc.default_microphone()
+    return {"相手": loopback, "自分": mic}
+
+
+def capture(label, device, out, stop, active):
+    """Record one device and put (label, utterance) on `out` until `stop` is set.
+
+    While `active` is clear the device keeps being drained so no stale audio is
+    replayed on resume, but nothing is segmented.
+    """
+    ctypes.windll.ole32.CoInitializeEx(None, 0)
+    seg = Segmenter(rate=RATE)
+    with device.recorder(samplerate=RATE, channels=1, blocksize=FRAME) as rec:
+        while not stop.is_set():
+            frame = rec.record(numframes=FRAME)[:, 0]
+            if not active.is_set():
+                seg = Segmenter(rate=RATE)
+                continue
+            utterance = seg.push(frame)
+            if utterance is not None:
+                out.put((label, utterance))
+
+
+class Transcriber:
+    def __init__(self, model="large-v3-turbo", device="cuda", compute_type="float16", hint=""):
+        _add_cuda_dll_dirs()
+        from faster_whisper import WhisperModel
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        self.has_voice = lambda audio: bool(get_speech_timestamps(audio, VadOptions()))
+        self.model = WhisperModel(model, device=device, compute_type=compute_type)
+        self.hint = hint or None
+        self.lock = threading.Lock()
+        # the first CUDA run is ~60x slower; pay it at startup (self() would skip silence)
+        list(self.model.transcribe(np.zeros(RATE, dtype=np.float32), language="ja")[0])
+
+    def __call__(self, audio):
+        # Whisper invents "ありがとうございました" from noise, so skip segments Silero VAD
+        # finds no voice in. Gate only: trimming with vad_filter cost 0.4 points of CER.
+        if not self.has_voice(audio):
+            return ""
+        with self.lock:
+            segments, _ = self.model.transcribe(
+                np.asarray(audio, dtype=np.float32), language="ja", beam_size=5,
+                condition_on_previous_text=False, initial_prompt=self.hint,
+            )
+            text = "".join(s.text for s in segments).strip()
+        # Whisper's well-known sign-offs on silence or noise; they never occur in a work meeting
+        for phrase in HALLUCINATIONS:
+            text = text.replace(phrase, "")
+        return text.strip() if text.strip(" 。、!?！？") else ""
