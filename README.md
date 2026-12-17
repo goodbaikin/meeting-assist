@@ -39,8 +39,15 @@ seconds while the Whisper model loads.
 | 自動回答 | Ctrl+Alt+A | Toggle automatic answers |
 | | Ctrl+Alt+H | Minimise to the taskbar |
 
-Each run opens one Hermes session and sends only the transcript added since
-the previous request, so earlier context stays in the prompt cache. Transcripts
+Each meeting gets one Hermes session, opened on the first answer request. Each
+request sends only the transcript added since the last delivered one, so earlier
+context stays in the prompt cache; a failed request is resent in full next
+time. After `new_meeting_after_min` (default 10) minutes without speech,
+whether listening was paused or the room was quiet, the next utterance starts a
+new meeting: a new session and a new transcript file. Short pauses keep the
+same session so answers still see the earlier discussion. Sessions use the
+source `meeting-assist`; exclude it from any job that mines sessions into
+long-term memory, because the transcript is sent as user messages. Transcripts
 are saved under `logs/`, status changes and errors under `logs/app.log` (the
 window cannot be screenshotted and the exe has no console). Use headphones:
 without them your microphone also picks up the remote side.

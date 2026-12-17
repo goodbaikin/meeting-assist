@@ -10,6 +10,7 @@ from pathlib import Path
 from . import audio
 from .detect import is_question
 from .hermes import HermesClient, build_message
+from .meeting import Meeting
 from .overlay import Overlay
 
 # config.toml, .env and logs/ live next to the exe when frozen, else at the repo root
@@ -38,17 +39,20 @@ class App:
         self.auto = cfg.get("auto_answer", True)
         self.listening = threading.Event()
         self.listening.set()
-        self.lines = []
-        self.sent = 0
+        self.meeting = Meeting(cfg.get("new_meeting_after_min", 10) * 60)
+        self.session_gen = 0
         self.lock = threading.Lock()
         self.busy = False
         self.pending = False
         self.segments = queue.Queue()
         self.stop = threading.Event()
-        logs = ROOT / "logs"
-        logs.mkdir(exist_ok=True)
-        self.log = open(logs / f"{dt.datetime.now():%Y%m%d-%H%M}.txt", "a", encoding="utf-8")
-        self.app_log = open(logs / "app.log", "a", encoding="utf-8")
+        self.logs = ROOT / "logs"
+        self.logs.mkdir(exist_ok=True)
+        self.log = self.open_transcript()
+        self.app_log = open(self.logs / "app.log", "a", encoding="utf-8")
+
+    def open_transcript(self):
+        return open(self.logs / f"{dt.datetime.now():%Y%m%d-%H%M}.txt", "a", encoding="utf-8")
 
     def status(self, text):
         share = "" if self.ui.hidden_from_capture else " ／ 注意: 画面共有に映ります"
@@ -93,8 +97,10 @@ class App:
             if not text or not self.listening.is_set():
                 continue
             line = f"[{label}] {text}"
-            with self.lock:
-                self.lines.append(line)
+            if self.meeting.add(line):
+                self.log.close()
+                self.log = self.open_transcript()
+                self.status("長い空白のあとなので、新しい会議として扱います")
             self.log.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
             self.log.flush()
             self.ui.post(lambda ln=line: self.ui.add_line(ln))
@@ -125,16 +131,17 @@ class App:
 
     def answer(self):
         while True:
-            with self.lock:
-                new, self.sent = self.lines[self.sent:], len(self.lines)
-            first = self.hermes.session_id is None
+            gen, end, new, first = self.meeting.unsent()
+            if gen != self.session_gen:
+                self.hermes.session_id, self.session_gen = None, gen
             self.ui.post(self.ui.clear_answer)
             self.status("回答案を作成中")
             try:
-                if first:
+                if self.hermes.session_id is None:
                     self.hermes.start(f"会議補助 {dt.datetime.now():%Y-%m-%d %H:%M}")
                 ttfb, total = self.hermes.ask(build_message(new, self.cfg["context"], first),
                                               lambda d: self.ui.post(lambda: self.ui.append_answer(d)))
+                self.meeting.delivered(gen, end)
                 self.status(f"回答済み（最初の文字 {ttfb or 0:.1f}秒／完了 {total:.1f}秒）")
             except Exception as e:  # network or API failure must not kill the listener
                 self.status(f"回答に失敗: {e}")

@@ -2,6 +2,7 @@ import numpy as np
 
 from meeting_assist.detect import is_question
 from meeting_assist.hermes import build_message
+from meeting_assist.meeting import Meeting
 from meeting_assist.segmenter import Segmenter
 
 
@@ -45,3 +46,38 @@ def test_first_message_carries_instructions_and_context_only_once():
     later = build_message(["[相手] 次ですか"], "資料本文", first=False)
     assert "資料本文" in first and "[相手] 質問ですか" in first
     assert "資料本文" not in later and "[相手] 次ですか" in later
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_failed_delivery_resends_lines_and_first_turn_instructions():
+    m = Meeting(gap_s=600, clock=Clock())
+    m.add("[相手] a")
+    gen, end, new, first = m.unsent()
+    assert (new, first) == (["[相手] a"], True)
+    # request failed: nothing is marked delivered
+    m.add("[相手] b")
+    assert m.unsent()[2:] == (["[相手] a", "[相手] b"], True)
+    gen, end, _, _ = m.unsent()
+    m.delivered(gen, end)
+    m.add("[相手] c")
+    assert m.unsent()[2:] == (["[相手] c"], False)
+
+
+def test_long_silence_opens_a_new_meeting_and_ignores_stale_delivery():
+    clock = Clock()
+    m = Meeting(gap_s=600, clock=clock)
+    m.add("[相手] old")
+    stale_gen, stale_end, _, _ = m.unsent()
+    clock.t = 599
+    assert not m.add("[相手] still the same meeting")
+    clock.t = 599 + 600
+    assert m.add("[相手] next meeting")
+    m.delivered(stale_gen, stale_end)  # an answer from the old meeting finishing late
+    assert m.unsent()[2:] == (["[相手] next meeting"], True)

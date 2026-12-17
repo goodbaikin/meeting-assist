@@ -1,5 +1,6 @@
 # Copy to config.toml. Put the API key in .env as MEETING_ASSIST_API_KEY=...
 auto_answer = true            # answer automatically when the remote side asks a question
+new_meeting_after_min = 10    # after this much silence the next utterance opens a new Hermes session
 context_files = []            # notes sent once per meeting, e.g. ['C:/notes/project.md']
 
 [hermes]
