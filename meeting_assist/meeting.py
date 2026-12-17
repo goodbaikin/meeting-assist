@@ -32,6 +32,12 @@ class Meeting:
             self.last = now
             return rotated
 
+    def resend_all(self):
+        """Hermes connection changed: the next request opens a new session with everything so far."""
+        with self.lock:
+            self.gen += 1
+            self.sent, self.primed = 0, False
+
     def unsent(self):
         """(generation, end index, lines not yet delivered, whether this is the first turn)."""
         with self.lock:

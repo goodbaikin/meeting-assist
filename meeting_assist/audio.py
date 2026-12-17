@@ -33,6 +33,11 @@ def _pick(devices, name):
     raise SystemExit(f"audio device not found: {name!r}; available: {[d.name for d in devices]}")
 
 
+def device_names():
+    """(output device names, microphone names) for the settings tab."""
+    return [d.name for d in sc.all_speakers()], [d.name for d in sc.all_microphones()]
+
+
 def open_sources(speaker_name="", mic_name=""):
     speaker = _pick(sc.all_speakers(), speaker_name) or sc.default_speaker()
     loopback = sc.get_microphone(speaker.name, include_loopback=True)

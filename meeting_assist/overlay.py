@@ -1,46 +1,114 @@
-"""Always-on-top answer window that screen capture (Zoom share) does not see."""
+"""Main window: an always-on-top answer tab plus a settings tab, hidden from screen capture."""
 import ctypes
 import ctypes.wintypes as wt
 import queue
 import threading
 import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import ttk
 
-WDA_EXCLUDEFROMCAPTURE = 0x11
+import sv_ttk
+from PIL import ImageTk
+
+from .tray import make_icon
+
+WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0x0, 0x11
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x1, 0x2, 0x4000
 WM_HOTKEY = 0x0312
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+SWP_REFRESH_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020  # NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED
+FONT = "Yu Gothic UI"
+
+PALETTES = {
+    "dark": {"window": "#1c1c1c", "panel": "#2b2b2b", "text": "#f3f3f3", "sub": "#a0a0a0", "相手": "#60cdff", "自分": "#c8c8c8"},
+    "light": {"window": "#fafafa", "panel": "#ffffff", "text": "#1b1b1b", "sub": "#5f5f5f", "相手": "#005fb8", "自分": "#5d5d5d"},
+}
+STATE_COLORS = {"loading": "#a0a0a0", "listening": "#6ccb5f", "paused": "#a0a0a0",
+                "busy": "#f7b500", "error": "#ff6b6b"}
 
 
-class Overlay:
-    def __init__(self, width=560, height=400, lines=4):
+class Window:
+    def __init__(self, width=560, height=420, lines=4):
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
         self.events = queue.Queue()
         self.root = tk.Tk()
         self.root.title("会議補助")
-        self.root.attributes("-topmost", True)
+        self._icon = ImageTk.PhotoImage(make_icon(64))
+        self.root.iconphoto(True, self._icon)
         scale = self.root.winfo_fpixels("1i") / 96  # geometry is in physical pixels, fonts in points
         width, height = int(width * scale), int(height * scale)
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         self.root.geometry(f"{width}x{height}+{sw - width - 24}+{sh - height - int(72 * scale)}")
-        self.status = tk.Label(self.root, anchor="w", font=("Yu Gothic UI", 10), fg="#555")
-        self.status.pack(fill="x", padx=8, pady=(6, 0))
-        # pack the bottom rows first so a long answer can never push them out of the window
-        self.bar = tk.Frame(self.root)
-        self.bar.pack(side="bottom", fill="x", padx=6, pady=(0, 6))
-        self.transcript = tk.Label(self.root, anchor="nw", justify="left", wraplength=width - 24,
-                                   font=("Yu Gothic UI", 9), fg="#666")
-        self.transcript.pack(side="bottom", fill="x", padx=8, pady=(0, 4))
-        self.answer = tk.Text(self.root, wrap="char", font=("Yu Gothic UI", 13), height=4,
-                              relief="flat", padx=8, pady=6)
-        self.answer.pack(fill="both", expand=True, padx=4)
-        self.recent = []
+        self.root.minsize(int(420 * scale), int(320 * scale))
+        sv_ttk.set_theme("dark")
         self.max_lines = lines
-        self.root.update()
-        hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
-        self.hidden_from_capture = bool(
-            ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+        self.hidden_from_capture = False
 
-    def set_status(self, text):
+        self.tabs = ttk.Notebook(self.root)
+        self.tabs.pack(fill="both", expand=True, padx=6, pady=6)
+        self.answer_tab = ttk.Frame(self.tabs, padding=(10, 8))
+        self.settings_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.answer_tab, text="回答")
+        self.tabs.add(self.settings_tab, text="設定")
+        self._build_answer_tab()
+
+    def _build_answer_tab(self):
+        tab = self.answer_tab
+        head = ttk.Frame(tab)
+        head.pack(fill="x")
+        self.dot = ttk.Label(head, text="●", font=(FONT, 11))
+        self.dot.pack(side="left")
+        self.status = ttk.Label(head, font=(FONT, 10), anchor="w")
+        self.status.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        # bottom rows first, so a long answer can never push them out of the window
+        self.bar = ttk.Frame(tab)
+        self.bar.pack(side="bottom", fill="x", pady=(8, 0))
+        self.transcript = tk.Text(tab, height=self.max_lines, wrap="char", font=(FONT, 9),
+                                  relief="flat", borderwidth=0, highlightthickness=0, padx=8, pady=4,
+                                  state="disabled", cursor="arrow")
+        self.transcript.pack(side="bottom", fill="x", pady=(8, 0))
+        self.answer = tk.Text(tab, wrap="char", font=(FONT, 13), height=4, relief="flat", borderwidth=0,
+                              highlightthickness=0, padx=12, pady=10, spacing2=2)
+        self.answer.pack(fill="both", expand=True, pady=(8, 0))
+
+    def add_controls(self, on_answer, listening, auto):
+        """listening / auto: (BooleanVar, callback) pairs for the two switches."""
+        ttk.Button(self.bar, text="回答する  Ctrl+Alt+Q", style="Accent.TButton",
+                   command=on_answer).pack(side="left")
+        for text, (var, command) in (("自動回答", auto), ("聞き取り", listening)):
+            ttk.Checkbutton(self.bar, text=text, style="Switch.TCheckbutton", variable=var,
+                            command=command).pack(side="right", padx=(12, 0))
+
+    def apply(self, window_cfg):
+        """Theme, always-on-top and capture exclusion; all take effect immediately."""
+        sv_ttk.set_theme(window_cfg["theme"])
+        # Sun Valley uses Segoe UI, whose Japanese fallback is widely spaced
+        for name in tkfont.names(self.root):
+            if name.startswith("SunValley") or name == "TkDefaultFont":
+                tkfont.nametofont(name, self.root).configure(family=FONT)
+        p = PALETTES[window_cfg["theme"]]
+        for w in (self.answer, self.transcript):
+            w.config(bg=p["panel"], fg=p["text"], insertbackground=p["text"])
+        self.transcript.config(fg=p["sub"])
+        for label in ("相手", "自分"):
+            self.transcript.tag_config(label, foreground=p[label], font=(FONT, 9, "bold"))
+        self.status.config(foreground=p["sub"])
+        self.palette = p
+        self.root.attributes("-topmost", window_cfg["topmost"])
+        self.root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+        dark = ctypes.c_int(window_cfg["theme"] == "dark")
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                                   ctypes.byref(dark), ctypes.sizeof(dark))
+        ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_REFRESH_FRAME)
+        affinity = WDA_EXCLUDEFROMCAPTURE if window_cfg["hide_from_capture"] else WDA_NONE
+        ok = bool(ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, affinity))
+        self.hidden_from_capture = ok and window_cfg["hide_from_capture"]
+
+    def set_status(self, text, state=None):
         self.status.config(text=text)
+        if state:
+            self.dot.config(foreground=STATE_COLORS[state])
 
     def clear_answer(self):
         self.answer.delete("1.0", "end")
@@ -49,18 +117,30 @@ class Overlay:
         self.answer.insert("end", text)
         self.answer.see("end")
 
-    def add_line(self, line):
-        self.recent = (self.recent + [line])[-self.max_lines:]
-        self.transcript.config(text="\n".join(self.recent))
+    def add_line(self, label, text):
+        t = self.transcript
+        t.config(state="normal")
+        if t.index("end-1c") != "1.0":
+            t.insert("end", "\n")
+        t.insert("end", label, label)
+        t.insert("end", "  " + text)
+        excess = int(t.index("end-1c").split(".")[0]) - self.max_lines
+        if excess > 0:
+            t.delete("1.0", f"{excess + 1}.0")
+        t.config(state="disabled")
+        t.see("end")
 
-    def button(self, text, command):
-        b = tk.Button(self.bar, text=text, command=command, font=("Yu Gothic UI", 10), relief="groove")
-        b.pack(side="left", padx=2)
-        return b
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
 
-    def minimize(self):
-        """Minimise to the taskbar; restore by clicking its taskbar button."""
-        self.root.iconify()
+    def hide(self, to_tray):
+        """To the tray (no taskbar button) or minimised to the taskbar."""
+        if to_tray:
+            self.root.withdraw()
+        else:
+            self.root.iconify()
 
     def register_hotkeys(self, bindings):
         """bindings: {virtual-key char: callback}, all with Ctrl+Alt. Callbacks run on the UI thread."""

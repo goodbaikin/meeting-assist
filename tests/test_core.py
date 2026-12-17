@@ -3,6 +3,7 @@ import numpy as np
 from meeting_assist.detect import is_question
 from meeting_assist.hermes import build_message
 from meeting_assist.meeting import Meeting
+from meeting_assist import settings
 from meeting_assist.segmenter import Segmenter
 
 
@@ -81,3 +82,30 @@ def test_long_silence_opens_a_new_meeting_and_ignores_stale_delivery():
     assert m.add("[相手] next meeting")
     m.delivered(stale_gen, stale_end)  # an answer from the old meeting finishing late
     assert m.unsent()[2:] == (["[相手] next meeting"], True)
+
+
+def test_resend_all_reprimes_a_new_session_with_the_whole_meeting():
+    m = Meeting(gap_s=600, clock=Clock())
+    m.add("[相手] a")
+    gen, end, _, _ = m.unsent()
+    m.delivered(gen, end)
+    m.add("[相手] b")
+    m.resend_all()
+    m.delivered(gen, end)  # late answer from the old connection
+    assert m.unsent()[2:] == (["[相手] a", "[相手] b"], True)
+
+
+def test_settings_round_trip_keeps_key_out_of_config(tmp_path):
+    cfg_path, env = tmp_path / "config.toml", tmp_path / ".env"
+    env.write_text("OTHER=1\nMEETING_ASSIST_API_KEY=old\n", encoding="utf-8")
+    cfg = settings.load(cfg_path, env)  # missing file: all defaults
+    assert cfg["window"]["close_to_tray"] and cfg["hermes"]["api_key"] == "old"
+    cfg["context_files"] = ['C:\\notes\\a "b".md']
+    cfg["hermes"]["profile"] = "work"
+    settings.save(cfg_path, cfg)
+    settings.save_key(env, "new")
+    assert "old" not in cfg_path.read_text(encoding="utf-8")
+    again = settings.load(cfg_path, env)
+    assert again["context_files"] == ['C:\\notes\\a "b".md']
+    assert again["hermes"]["profile"] == "work" and again["hermes"]["api_key"] == "new"
+    assert env.read_text(encoding="utf-8").startswith("OTHER=1\n")

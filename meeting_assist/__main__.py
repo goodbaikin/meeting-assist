@@ -4,93 +4,143 @@ import os
 import queue
 import sys
 import threading
-import tomllib
+import tkinter as tk
 from pathlib import Path
 
-from . import audio
+from . import audio, settings
 from .detect import is_question
 from .hermes import HermesClient, build_message
 from .meeting import Meeting
-from .overlay import Overlay
+from .overlay import Window
+from .settings_tab import SettingsTab
+from .tray import Tray
 
 # config.toml, .env and logs/ live next to the exe when frozen, else at the repo root
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
-
-
-def load_config(path):
-    cfg = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    key_file = ROOT / ".env"
-    if key_file.exists():
-        for line in key_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith("MEETING_ASSIST_API_KEY="):
-                cfg.setdefault("hermes", {})["api_key"] = line.split("=", 1)[1].strip()
-    cfg["context"] = "\n\n".join(
-        f"## {p}\n" + Path(p).read_text(encoding="utf-8", errors="replace")
-        for p in cfg.get("context_files", []))
-    return cfg
+ENV = ROOT / ".env"
 
 
 class App:
-    def __init__(self, cfg):
-        self.cfg = cfg
-        self.ui = Overlay()
-        h = cfg["hermes"]
-        self.hermes = HermesClient(h["base_url"], h["api_key"], h.get("profile", "default"))
-        self.auto = cfg.get("auto_answer", True)
+    def __init__(self, config_path):
+        self.config_path = config_path
+        self.cfg = settings.load(config_path, ENV)
+        self.ui = Window()
+        self.hermes = self.new_client()
+        self.auto = self.cfg["auto_answer"]
+        self.auto_var = tk.BooleanVar(value=self.auto)
+        self.listen_var = tk.BooleanVar(value=True)
         self.listening = threading.Event()
         self.listening.set()
-        self.meeting = Meeting(cfg.get("new_meeting_after_min", 10) * 60)
+        self.meeting = Meeting(self.cfg["new_meeting_after_min"] * 60)
         self.session_gen = 0
         self.lock = threading.Lock()
         self.busy = False
         self.pending = False
+        self.told_tray = False
         self.segments = queue.Queue()
         self.stop = threading.Event()
         self.logs = ROOT / "logs"
         self.logs.mkdir(exist_ok=True)
         self.log = self.open_transcript()
         self.app_log = open(self.logs / "app.log", "a", encoding="utf-8")
+        try:
+            self.context = settings.context_text(self.cfg)
+        except OSError as e:
+            self.context = ""
+            self.status(f"前提資料を読めません: {e}", "error")
+
+    def new_client(self):
+        h = self.cfg["hermes"]
+        return HermesClient(h["base_url"], h["api_key"], h["profile"])
 
     def open_transcript(self):
         return open(self.logs / f"{dt.datetime.now():%Y%m%d-%H%M}.txt", "a", encoding="utf-8")
 
-    def status(self, text):
-        share = "" if self.ui.hidden_from_capture else " ／ 注意: 画面共有に映ります"
+    def status(self, text, state=None):
         # the window is invisible to screenshots and the exe has no console, so keep a file trail
         self.app_log.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
         self.app_log.flush()
-        self.ui.post(lambda: self.ui.set_status(text + share))
+        self.ui.post(lambda: self.ui.set_status(
+            text + ("" if self.ui.hidden_from_capture else " ／ 画面共有に映ります"), state))
+
+    def idle_state(self):
+        return "listening" if self.listening.is_set() else "paused"
 
     def start(self):
-        self.ui.button("回答 (Ctrl+Alt+Q)", self.trigger)
-        self.listen_button = self.ui.button("", self.toggle_listening)
-        self.auto_button = self.ui.button("", self.toggle_auto)
-        self.refresh_buttons()
-        self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.ui.minimize})
+        self.ui.add_controls(self.trigger, (self.listen_var, self.on_listen_switch),
+                             (self.auto_var, self.on_auto_switch))
+        speakers, mics = audio.device_names()
+        self.settings_tab = SettingsTab(self.ui.settings_tab, self.cfg, speakers, mics, self.save_settings)
+        self.apply_window()
+        self.tray = Tray(on_show=lambda: self.ui.post(self.ui.show),
+                         on_toggle_listening=lambda: self.ui.post(self.toggle_listening),
+                         is_listening=self.listening.is_set,
+                         on_quit=lambda: self.ui.post(self.quit))
+        self.ui.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.hide})
         threading.Thread(target=self.listen_safely, daemon=True).start()
-        self.status("音声認識モデルを読み込み中")
+        self.status("音声認識モデルを読み込み中", "loading")
         self.ui.run()
         self.stop.set()
+        self.tray.stop()
 
-    def refresh_buttons(self):
-        self.listen_button.config(text=f"聞き取り: {'ON' if self.listening.is_set() else 'OFF'}")
-        self.auto_button.config(text=f"自動回答: {'ON' if self.auto else 'OFF'}")
+    def apply_window(self):
+        self.ui.apply(self.cfg["window"])
+        self.settings_tab.recolor(self.ui.palette["panel"], self.ui.palette["window"])
+
+    def hide(self):
+        to_tray = self.cfg["window"]["close_to_tray"]
+        self.ui.hide(to_tray)
+        if to_tray and not self.told_tray:
+            self.tray.notify("タスクトレイで動作中です。アイコンをダブルクリックすると戻ります")
+            self.told_tray = True
+
+    def on_close(self):
+        if self.cfg["window"]["close_to_tray"]:
+            self.hide()
+        else:
+            self.quit()
+
+    def quit(self):
+        self.stop.set()
+        self.ui.root.destroy()
+
+    def save_settings(self, cfg, api_key):
+        """Called by the settings tab; returns the message to show next to the save button."""
+        old = self.cfg
+        try:
+            context = settings.context_text(cfg)
+        except OSError as e:
+            return f"前提資料を読めません: {e}"
+        settings.save(self.config_path, cfg)
+        if api_key != old["hermes"]["api_key"]:
+            settings.save_key(ENV, api_key)
+        cfg["hermes"]["api_key"] = api_key
+        self.cfg = cfg
+        self.auto = cfg["auto_answer"]
+        self.auto_var.set(self.auto)
+        self.meeting.gap_s = cfg["new_meeting_after_min"] * 60
+        if cfg["hermes"] != old["hermes"] or context != self.context:
+            self.context = context
+            self.hermes = self.new_client()
+            self.meeting.resend_all()
+        self.apply_window()
+        return "保存しました" + ("。音声の設定は再起動後に反映されます" if cfg["audio"] != old["audio"] else "")
 
     def listen_safely(self):
         try:
             self.listen()
         except BaseException as e:  # the windowed exe has no console, so surface it in the window
-            self.status(f"音声の準備に失敗: {e}")
+            self.status(f"音声の準備に失敗: {e}", "error")
 
     def listen(self):
-        a = self.cfg.get("audio", {})
-        asr = audio.Transcriber(a.get("model", "large-v3-turbo"), a.get("device", "cuda"),
-                                a.get("compute_type", "float16"), a.get("hint", ""))
-        for label, dev in audio.open_sources(a.get("speaker", ""), a.get("mic", "")).items():
+        a = self.cfg["audio"]
+        asr = audio.Transcriber(a["model"], a["device"], a["compute_type"], a["hint"])
+        for label, dev in audio.open_sources(a["speaker"], a["mic"]).items():
             threading.Thread(target=audio.capture,
                              args=(label, dev, self.segments, self.stop, self.listening),
                              daemon=True).start()
-        self.status("聞き取り中")
+        self.status("聞き取り中", self.idle_state())
         while not self.stop.is_set():
             label, utterance = self.segments.get()
             text = asr(utterance)
@@ -103,22 +153,29 @@ class App:
                 self.status("長い空白のあとなので、新しい会議として扱います")
             self.log.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
             self.log.flush()
-            self.ui.post(lambda ln=line: self.ui.add_line(ln))
+            self.ui.post(lambda lb=label, tx=text: self.ui.add_line(lb, tx))
             if self.auto and label == "相手" and is_question(text):
                 self.trigger()
 
+    def on_auto_switch(self):
+        self.auto = self.auto_var.get()
+        self.settings_tab.set_auto(self.auto)
+
     def toggle_auto(self):
-        self.auto = not self.auto
-        self.refresh_buttons()
+        self.auto_var.set(not self.auto_var.get())
+        self.on_auto_switch()
+
+    def on_listen_switch(self):
+        if self.listen_var.get():
+            self.listening.set()
+            self.status("聞き取り中", "listening")
+        else:
+            self.listening.clear()
+            self.status("聞き取りを停止中", "paused")
 
     def toggle_listening(self):
-        if self.listening.is_set():
-            self.listening.clear()
-            self.status("聞き取りを停止中")
-        else:
-            self.listening.set()
-            self.status("聞き取り中")
-        self.refresh_buttons()
+        self.listen_var.set(not self.listen_var.get())
+        self.on_listen_switch()
 
     def trigger(self):
         """Coalesces requests that arrive while an answer is streaming into one follow-up."""
@@ -132,19 +189,20 @@ class App:
     def answer(self):
         while True:
             gen, end, new, first = self.meeting.unsent()
+            hermes = self.hermes
             if gen != self.session_gen:
-                self.hermes.session_id, self.session_gen = None, gen
+                hermes.session_id, self.session_gen = None, gen
             self.ui.post(self.ui.clear_answer)
-            self.status("回答案を作成中")
+            self.status("回答案を作成中", "busy")
             try:
-                if self.hermes.session_id is None:
-                    self.hermes.start(f"会議補助 {dt.datetime.now():%Y-%m-%d %H:%M}")
-                ttfb, total = self.hermes.ask(build_message(new, self.cfg["context"], first),
-                                              lambda d: self.ui.post(lambda: self.ui.append_answer(d)))
+                if hermes.session_id is None:
+                    hermes.start(f"会議補助 {dt.datetime.now():%Y-%m-%d %H:%M}")
+                ttfb, total = hermes.ask(build_message(new, self.context, first),
+                                         lambda d: self.ui.post(lambda: self.ui.append_answer(d)))
                 self.meeting.delivered(gen, end)
-                self.status(f"回答済み（最初の文字 {ttfb or 0:.1f}秒／完了 {total:.1f}秒）")
+                self.status(f"回答済み（最初の文字 {ttfb or 0:.1f}秒／完了 {total:.1f}秒）", self.idle_state())
             except Exception as e:  # network or API failure must not kill the listener
-                self.status(f"回答に失敗: {e}")
+                self.status(f"回答に失敗: {e}", "error")
             with self.lock:
                 if not self.pending:
                     self.busy = False
@@ -155,7 +213,7 @@ class App:
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else ROOT / "config.toml"
     os.chdir(ROOT)
-    App(load_config(path)).start()
+    App(path).start()
 
 
 if __name__ == "__main__":

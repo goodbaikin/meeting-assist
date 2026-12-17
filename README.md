@@ -15,16 +15,20 @@ API server. Answers come from the Hermes profile set in `config.toml`.
 ```powershell
 cd $env:USERPROFILE\workspace\meeting-assist
 uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe faster-whisper soundcard numpy nvidia-cublas-cu12 nvidia-cudnn-cu12
-copy config.example.toml config.toml
-# .env: MEETING_ASSIST_API_KEY=<Hermes API_SERVER_KEY>
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 ```
+
+Everything else is set in the 設定 tab: Hermes URL, profile and API key, audio
+devices, speech model, context files, the silence that starts a new meeting,
+theme, always-on-top, capture exclusion and close-to-tray. It writes
+`config.toml` next to the app and the key to `.env` (`config.example.toml`
+documents the fields).
 
 ## Build the exe
 
 `powershell -ExecutionPolicy Bypass -File build.ps1` produces
 `dist\MeetingAssist\MeetingAssist.exe` (about 2 GB, mostly CUDA DLLs) and copies
-`config.toml` and `.env` next to it. The Whisper model is downloaded to the
+`config.toml` and `.env` next to it unless the exe already saved its own. The Whisper model is downloaded to the
 Hugging Face cache on first start, not bundled.
 
 ## Use
@@ -32,12 +36,14 @@ Hugging Face cache on first start, not bundled.
 Run `MeetingAssist.exe` (or `start.bat` from source). Startup takes 30-70
 seconds while the Whisper model loads.
 
-| Button | Key | Action |
+| Control | Key | Action |
 |---|---|---|
-| 回答 | Ctrl+Alt+Q | Draft an answer to the latest question now |
-| 聞き取り | | Pause / resume listening (paused audio is discarded) |
-| 自動回答 | Ctrl+Alt+A | Toggle automatic answers |
-| | Ctrl+Alt+H | Minimise to the taskbar |
+| 回答する | Ctrl+Alt+Q | Draft an answer to the latest question now |
+| 聞き取り switch | tray menu | Pause / resume listening (paused audio is discarded) |
+| 自動回答 switch | Ctrl+Alt+A | Toggle automatic answers |
+| close button | Ctrl+Alt+H | Hide to the notification area (or the taskbar if close-to-tray is off) |
+
+Double-click the tray icon to bring the window back; quit from its menu.
 
 Each meeting gets one Hermes session, opened on the first answer request. Each
 request sends only the transcript added since the last delivered one, so earlier

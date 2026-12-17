@@ -1,4 +1,5 @@
-# Copy to config.toml. Put the API key in .env as MEETING_ASSIST_API_KEY=...
+# Optional: every setting can be edited in the 設定 tab, which writes config.toml.
+# The API key lives in .env as MEETING_ASSIST_API_KEY=... (also editable in the tab).
 auto_answer = true            # answer automatically when the remote side asks a question
 new_meeting_after_min = 10    # after this much silence the next utterance opens a new Hermes session
 context_files = []            # notes sent once per meeting, e.g. ['C:/notes/project.md']
@@ -17,3 +18,9 @@ mic = ""                      # substring of the microphone; empty = default
 # character error rate (8.5% -> 10.9%) and caused "ご視聴ありがとうございました"-style
 # hallucinations, so it is off by default.
 hint = ""
+
+[window]
+theme = "dark"                # dark / light
+close_to_tray = true          # the close button hides to the notification area
+topmost = true
+hide_from_capture = true      # invisible to screen sharing and recording
