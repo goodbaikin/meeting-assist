@@ -59,6 +59,39 @@ are saved under `logs/`, status changes and errors under `logs/app.log` (the
 window cannot be screenshotted and the exe has no console). Use headphones:
 without them your microphone also picks up the remote side.
 
+The 聞き取り switch is remembered across restarts, so a restart after the
+meeting does not start transcribing whatever is playing. With
+`audio.save_audio = true` each utterance is also kept as a WAV under
+`logs/<meeting>/` with `manifest.tsv` (file, speaker, transcript), for comparing
+speech models on real meetings later.
+
+## Question judge
+
+Automatic answers fire only when the remote side addresses me. The default rule
+looks at sentence endings (`detect.py`), which also fires on the remote side
+thinking aloud while sharing a screen. `judge/` holds a better option: a LoRA on
+[sarashina2.2-3b-onepass-judge-ja](https://huggingface.co/kizuna-intelligence/sarashina2.2-3b-onepass-judge-ja)
+that reads the last eight lines and returns the probability that the latest
+remote line asks me something. It runs as a local server (4-bit, about 3 GB of
+VRAM, about 90 ms per line):
+
+```powershell
+# separate venv: see judge/requirements.txt for the torch line
+python judge\server.py --adapter <adapter dir> --hf-home D:\hf
+```
+
+Set `[judge] url` (and optionally `command`, to start the server with the app)
+in `config.toml`. If the server is unreachable the app falls back to the
+sentence-ending rule. On one real 80-minute screen-sharing meeting (12
+utterances addressed to me), the sentence-ending rule caught 7 with 25 false
+alarms; the judge, trained only on synthetic transcripts, caught 7 with 1 false
+alarm at threshold 0.3. The untrained judge did no better than the rule.
+
+Training data: `python -m meeting_assist.label logs/<meeting>.txt [config] [.env]`
+asks Claude (through Hermes) to label a finished meeting, writing
+`<meeting>.labels.jsonl`; then
+`python judge\train.py --out <dir> --val val.jsonl train.jsonl ...`.
+
 ## Speech model
 
 `large-v3-turbo` without a prompt hint was the most accurate of the models
