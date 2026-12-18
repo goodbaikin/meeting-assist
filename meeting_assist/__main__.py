@@ -5,7 +5,10 @@ import queue
 import sys
 import threading
 import tkinter as tk
+import wave
 from pathlib import Path
+
+import numpy as np
 
 from . import audio, settings
 from .detect import is_question
@@ -144,9 +147,12 @@ class App:
         while not self.stop.is_set():
             label, utterance = self.segments.get()
             text = asr(utterance)
-            if not text or not self.listening.is_set():
+            if not self.listening.is_set():
                 continue
-            self.record(label, text)
+            if text:
+                self.record(label, text)
+            if a["save_audio"]:
+                self.save_audio(label, utterance, text)
             if self.auto and label == "相手" and is_question(text):
                 self.trigger()
 
@@ -161,6 +167,20 @@ class App:
             self.log.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
             self.log.flush()
         self.ui.post(lambda: self.ui.add_line(label, text))
+
+    def save_audio(self, label, samples, text):
+        """Keep each utterance with its transcript so other ASR models can be compared later."""
+        with self.lock:
+            folder = self.logs / Path(self.log.name).stem
+        folder.mkdir(exist_ok=True)
+        name = f"{dt.datetime.now():%H%M%S-%f}"[:10] + ("_remote" if label == "相手" else "_me") + ".wav"
+        with wave.open(str(folder / name), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(audio.RATE)
+            w.writeframes((np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes())
+        with open(folder / "manifest.tsv", "a", encoding="utf-8") as f:
+            f.write(f"{name}\t{label}\t{text}\n")
 
     def on_text(self, text):
         """Typed question or note: always answered, even while listening is paused."""

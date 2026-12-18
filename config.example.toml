@@ -18,6 +18,7 @@ mic = ""                      # substring of the microphone; empty = default
 # character error rate (8.5% -> 10.9%) and caused "ご視聴ありがとうございました"-style
 # hallucinations, so it is off by default.
 hint = ""
+save_audio = false            # keep each utterance as a WAV with manifest.tsv under logs/<meeting>/
 
 [window]
 theme = "dark"                # dark / light
