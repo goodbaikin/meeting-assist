@@ -110,7 +110,8 @@ def test_settings_round_trip_keeps_key_out_of_config(tmp_path):
     cfg["hermes"]["profile"] = "work"
     settings.save(cfg_path, cfg)
     settings.save_key(env, "new")
-    assert "old" not in cfg_path.read_text(encoding="utf-8")
+    text = cfg_path.read_text(encoding="utf-8")
+    assert "api_key" not in text and '"old"' not in text
     again = settings.load(cfg_path, env)
     assert again["context_files"] == ['C:\\notes\\a "b".md']
     assert again["hermes"]["profile"] == "work" and again["hermes"]["api_key"] == "new"

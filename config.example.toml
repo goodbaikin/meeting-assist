@@ -20,6 +20,11 @@ mic = ""                      # substring of the microphone; empty = default
 hint = ""
 save_audio = false            # keep each utterance as a WAV with manifest.tsv under logs/<meeting>/
 
+[judge]
+url = ""                      # e.g. "http://127.0.0.1:8765" (judge/server.py); empty = sentence-ending rules
+threshold = 0.5               # answer when the judge's probability is at least this
+command = ""                  # optional: started with the app, e.g. 'D:\\judge\\.venv\\Scripts\\python.exe judge\\server.py --adapter D:\\judge\\adapter'
+
 [window]
 theme = "dark"                # dark / light
 close_to_tray = true          # the close button hides to the notification area

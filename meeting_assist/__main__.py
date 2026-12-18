@@ -2,6 +2,7 @@
 import datetime as dt
 import os
 import queue
+import subprocess
 import sys
 import threading
 import tkinter as tk
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, settings
+from . import audio, judge, settings
 from .detect import is_question
 from .hermes import HermesClient, build_message
 from .meeting import Meeting
@@ -31,9 +32,10 @@ class App:
         self.hermes = self.new_client()
         self.auto = self.cfg["auto_answer"]
         self.auto_var = tk.BooleanVar(value=self.auto)
-        self.listen_var = tk.BooleanVar(value=True)
+        self.listen_var = tk.BooleanVar(value=self.cfg["listening"])
         self.listening = threading.Event()
-        self.listening.set()
+        if self.cfg["listening"]:
+            self.listening.set()
         self.meeting = Meeting(self.cfg["new_meeting_after_min"] * 60)
         self.session_gen = 0
         self.lock = threading.Lock()
@@ -46,6 +48,8 @@ class App:
         self.logs.mkdir(exist_ok=True)
         self.log = self.open_transcript()
         self.app_log = open(self.logs / "app.log", "a", encoding="utf-8")
+        self.judge_proc = None
+        self.judge_ok = None
         try:
             self.context = settings.context_text(self.cfg)
         except OSError as e:
@@ -81,11 +85,16 @@ class App:
                          on_quit=lambda: self.ui.post(self.quit))
         self.ui.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.hide})
+        if self.cfg["judge"]["command"]:
+            self.judge_proc = subprocess.Popen(self.cfg["judge"]["command"], creationflags=subprocess.CREATE_NO_WINDOW)
         threading.Thread(target=self.listen_safely, daemon=True).start()
         self.status("音声認識モデルを読み込み中", "loading")
         self.ui.run()
         self.stop.set()
         self.tray.stop()
+        if self.judge_proc:  # /T: a uv venv python.exe is a launcher with the real interpreter as its child
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.judge_proc.pid)],
+                           capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def apply_window(self):
         self.ui.apply(self.cfg["window"])
@@ -143,7 +152,7 @@ class App:
             threading.Thread(target=audio.capture,
                              args=(label, dev, self.segments, self.stop, self.listening),
                              daemon=True).start()
-        self.status("聞き取り中", self.idle_state())
+        self.status("聞き取り中" if self.listening.is_set() else "聞き取りを停止中", self.idle_state())
         while not self.stop.is_set():
             label, utterance = self.segments.get()
             text = asr(utterance)
@@ -153,7 +162,7 @@ class App:
                 self.record(label, text)
             if a["save_audio"]:
                 self.save_audio(label, utterance, text)
-            if self.auto and label == "相手" and is_question(text):
+            if self.auto and label == "相手" and text and self.addressed_to_me(text):
                 self.trigger()
 
     def record(self, label, text):
@@ -167,6 +176,25 @@ class App:
             self.log.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
             self.log.flush()
         self.ui.post(lambda: self.ui.add_line(label, text))
+
+    def addressed_to_me(self, text):
+        j = self.cfg["judge"]
+        if not j["url"]:
+            return is_question(text)
+        context = self.meeting.recent(9)[:-1]  # the utterance itself was just recorded
+        try:
+            p = judge.probability(j["url"], context, text)
+        except OSError as e:  # server still loading or down: keep answering with the old rules
+            if self.judge_ok is not False:
+                self.status(f"判定サーバーに接続できないため、文末で判定します: {e}")
+            self.judge_ok = False
+            return is_question(text)
+        if self.judge_ok is not True:
+            self.status("判定サーバーで判定しています", self.idle_state())
+        self.judge_ok = True
+        self.app_log.write(f"{dt.datetime.now():%H:%M:%S} judge {p:.3f} {text}\n")
+        self.app_log.flush()
+        return p >= j["threshold"]
 
     def save_audio(self, label, samples, text):
         """Keep each utterance with its transcript so other ASR models can be compared later."""
@@ -202,6 +230,9 @@ class App:
         else:
             self.listening.clear()
             self.status("聞き取りを停止中", "paused")
+        # a restart must not start listening to whatever is playing after the meeting
+        self.cfg["listening"] = self.listen_var.get()
+        settings.save(self.config_path, self.cfg)
 
     def toggle_listening(self):
         self.listen_var.set(not self.listen_var.get())

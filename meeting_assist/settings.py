@@ -7,11 +7,14 @@ KEY_NAME = "MEETING_ASSIST_API_KEY"
 
 DEFAULTS = {
     "auto_answer": True,
+    "listening": True,  # the last on/off of 聞き取り, restored at start
     "new_meeting_after_min": 10,
     "context_files": [],
     "hermes": {"base_url": "http://127.0.0.1:8642", "profile": "default"},
     "audio": {"model": "large-v3-turbo", "device": "cuda", "compute_type": "float16",
               "speaker": "", "mic": "", "hint": "", "save_audio": False},
+    # url empty: fall back to the sentence-ending rules in detect.py
+    "judge": {"url": "", "threshold": 0.5, "command": ""},
     "window": {"theme": "dark", "close_to_tray": True, "topmost": True, "hide_from_capture": True},
 }
 

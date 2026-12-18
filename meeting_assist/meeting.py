@@ -32,6 +32,10 @@ class Meeting:
             self.last = now
             return rotated
 
+    def recent(self, n):
+        with self.lock:
+            return self.lines[-n:]
+
     def resend_all(self):
         """Hermes connection changed: the next request opens a new session with everything so far."""
         with self.lock:

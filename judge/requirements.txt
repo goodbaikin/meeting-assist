@@ -1,0 +1,9 @@
+# Install torch with CUDA first, e.g.
+#   uv pip install torch --index-url https://download.pytorch.org/whl/cu128
+# then these (re-run the torch line afterwards if they replaced it with the CPU build).
+transformers>=5.20,<6
+peft>=0.20,<1
+bitsandbytes>=0.48,<1
+accelerate>=1.10,<2
+sentencepiece>=0.2,<1
+protobuf>=5,<7
