@@ -111,7 +111,7 @@ python asr\server.py --haas-repo <Haas-ASR dir> --model <Haas-ja-v1.5-int8 dir>
 On 88 utterances of a live stream (no reference transcript, so judged by eye),
 Haas fixed most words large-v3-turbo garbled, kept question marks, and invented
 nothing over laughter or background music. Cohere Transcribe 2.0 came close
-but dropped question marks, which the question judge relies on. Five technical
+but dropped question marks, which the question judge relies on. Four technical
 terms registered as words changed none of those transcripts, so the
 vocabulary did not insert words that were not said.
 
