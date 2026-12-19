@@ -87,6 +87,8 @@ class App:
         self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.hide})
         if self.cfg["judge"]["command"]:
             self.judge_proc = subprocess.Popen(self.cfg["judge"]["command"], creationflags=subprocess.CREATE_NO_WINDOW)
+        if self.cfg["judge"]["url"]:
+            threading.Thread(target=self.wait_for_judge, daemon=True).start()
         threading.Thread(target=self.listen_safely, daemon=True).start()
         self.status("音声認識モデルを読み込み中", "loading")
         self.ui.run()
@@ -177,6 +179,17 @@ class App:
             self.log.flush()
         self.ui.post(lambda: self.ui.add_line(label, text))
 
+    def wait_for_judge(self):
+        """The server loads alongside Whisper (~20 s); report when it answers, even if no question came yet."""
+        while not self.stop.is_set() and self.judge_ok is None:
+            try:
+                judge.probability(self.cfg["judge"]["url"], [], "準備確認")
+            except OSError:
+                self.stop.wait(2)
+                continue
+            self.judge_ok = True
+            self.status("判定サーバーの準備ができました", self.idle_state())
+
     def addressed_to_me(self, text):
         j = self.cfg["judge"]
         if not j["url"]:
@@ -185,8 +198,10 @@ class App:
         try:
             p = judge.probability(j["url"], context, text)
         except OSError as e:  # server still loading or down: keep answering with the old rules
-            if self.judge_ok is not False:
-                self.status(f"判定サーバーに接続できないため、文末で判定します: {e}")
+            if self.judge_ok is None:  # still loading: wait_for_judge reports when it is up
+                return is_question(text)
+            if self.judge_ok:
+                self.status(f"判定サーバーに接続できないため、文末で判定します: {e}", "error")
             self.judge_ok = False
             return is_question(text)
         if self.judge_ok is not True:
