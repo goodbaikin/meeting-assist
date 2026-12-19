@@ -109,7 +109,7 @@ class Transcriber:
 
 
 class RemoteTranscriber:
-    """asr/server.py (Haas-ja-v1.5). If a request fails, that utterance goes to a local Whisper,
+    """asr/server.py (Cohere Transcribe 2 or Haas-ja-v1.5). If a request fails, that utterance goes to a local Whisper,
     loaded on first use so it costs no GPU memory while the server works."""
 
     def __init__(self, url, words, fallback, on_fallback):

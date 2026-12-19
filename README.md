@@ -92,28 +92,40 @@ asks Claude (through Hermes) to label a finished meeting, writing
 `<meeting>.labels.jsonl`; then
 `python judge\train.py --out <dir> --val val.jsonl train.jsonl ...`.
 
-## Haas speech server
+## Speech server
 
-`asr/server.py` serves [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5)
-through ONNX Runtime on the CPU, so it uses no GPU memory (about 0.15 s per
-utterance on a Ryzen 5 9600X). With `audio.asr_url` set, the app sends each
-utterance there instead of loading Whisper, and passes `audio.words`
-(`"written=reading"`, e.g. `"Gerrit=ゲリット"`) as Haas's custom vocabulary. If a
-request fails, that utterance goes to Whisper, loaded on first use.
+`asr/server.py` serves a speech model to the app over HTTP. With
+`audio.asr_url` set, the app sends each utterance there instead of loading
+Whisper; if a request fails, that utterance goes to Whisper, loaded on first use.
 
 ```powershell
-# venv with onnxruntime numpy soundfile tokenizers; a checkout of
+# Cohere Transcribe 2: a venv with torch (CUDA) and transformers>=5.27
+python asr\server.py cohere --hf-home D:\hf
+# Haas-ja-v1.5 on the CPU: a venv with onnxruntime numpy soundfile tokenizers, a checkout of
 # https://github.com/third-intelligence/Haas-ASR and the Haas-ja-v1.5-int8 folder of
-# third-intelligence/Haas-ja-v1.5-ONNX
-python asr\server.py --haas-repo <Haas-ASR dir> --model <Haas-ja-v1.5-int8 dir>
+# third-intelligence/Haas-ja-v1.5-ONNX. audio.words ("written=reading") is its custom vocabulary.
+python asr\server.py haas --haas-repo <Haas-ASR dir> --model <Haas-ja-v1.5-int8 dir>
 ```
 
-On 88 utterances of a live stream (no reference transcript, so judged by eye),
-Haas fixed most words large-v3-turbo garbled, kept question marks, and invented
-nothing over laughter or background music. Cohere Transcribe 2.0 came close
-but dropped question marks, which the question judge relies on. Four technical
-terms registered as words changed none of those transcripts, so the
-vocabulary did not insert words that were not said.
+Measured on [ADLIB devterm](https://huggingface.co/datasets/holotherapper/adlib-devterm)
+(247 real Japanese utterances dense with software terms) on an RTX 5080 /
+Ryzen 5 9600X. Reading CER turns both sides into katakana first, so writing a
+term in English or katakana is not an error; "terms" counts a term as heard if
+its English form or a katakana reading appears.
+
+| Model | Reading CER | Terms | Per utterance | GPU memory |
+|---|---|---|---|---|
+| Cohere Transcribe 2.0 (2B) | 8.0% | 86.3% | 0.41 s | 4.1 GB |
+| Whisper large-v3-turbo | 8.5% | 84.9% | | ~2 GB |
+| Cohere Transcribe 2.0 Nano | 8.7% | 82.8% | 0.23 s | 0.9 GB |
+| Haas-ja-v1.5 (CPU) | 10.4% | 76.0% | 0.15 s | 0 |
+
+With half of each utterance's terms plus 30 unrelated terms registered, Haas
+heard 86% of the registered terms (78% without), but wrote an unrelated
+registered term into 22 transcripts. On casual speech (88 utterances of a live
+stream, judged by eye) Haas and Cohere 2B both fixed most of what Whisper
+garbled and invented nothing over laughter or music. Cohere 2B is the default:
+best on technical terms and close to the best on everyday speech.
 
 ## Speech model
 

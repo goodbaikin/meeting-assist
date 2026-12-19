@@ -183,7 +183,7 @@ class App:
         for _ in range(45):  # the server loads in a few seconds; do not load Whisper for nothing meanwhile
             if asr.ready() or self.stop.wait(2):
                 break
-        self.status("音声認識サーバー（Haas）で文字起こしします" if asr.ready() else "音声認識サーバーが起動しません")
+        self.status("音声認識サーバーで文字起こしします" if asr.ready() else "音声認識サーバーが起動しません")
         return asr
 
     def record(self, label, text):

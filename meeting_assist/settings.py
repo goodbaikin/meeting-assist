@@ -13,7 +13,7 @@ DEFAULTS = {
     "hermes": {"base_url": "http://127.0.0.1:8642", "profile": "default"},
     "audio": {"model": "large-v3-turbo", "device": "cuda", "compute_type": "float16",
               "speaker": "", "mic": "", "hint": "", "save_audio": False,
-              # asr_url: asr/server.py (Haas-ja-v1.5) instead of Whisper; words: "written=reading" terms for it
+              # asr_url: asr/server.py (Cohere or Haas) instead of Whisper; words: "written=reading" terms (Haas only)
               "asr_url": "", "asr_command": "", "words": []},
     # url empty: fall back to the sentence-ending rules in detect.py
     "judge": {"url": "", "threshold": 0.5, "command": ""},
