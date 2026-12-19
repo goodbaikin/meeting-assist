@@ -18,6 +18,9 @@ mic = ""                      # substring of the microphone; empty = default
 # character error rate (8.5% -> 10.9%) and caused "ご視聴ありがとうございました"-style
 # hallucinations, so it is off by default.
 hint = ""
+asr_url = ""                  # e.g. "http://127.0.0.1:8766": Haas-ja-v1.5 via asr/server.py instead of Whisper
+asr_command = ""              # optional: started with the app (see README)
+words = []                    # terms for Haas with readings, e.g. ["Gerrit=ゲリット", "cherry-pick=チェリーピック"]
 save_audio = false            # keep each utterance as a WAV with manifest.tsv under logs/<meeting>/
 
 [judge]

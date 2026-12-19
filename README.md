@@ -92,6 +92,29 @@ asks Claude (through Hermes) to label a finished meeting, writing
 `<meeting>.labels.jsonl`; then
 `python judge\train.py --out <dir> --val val.jsonl train.jsonl ...`.
 
+## Haas speech server
+
+`asr/server.py` serves [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5)
+through ONNX Runtime on the CPU, so it uses no GPU memory (about 0.15 s per
+utterance on a Ryzen 5 9600X). With `audio.asr_url` set, the app sends each
+utterance there instead of loading Whisper, and passes `audio.words`
+(`"written=reading"`, e.g. `"Gerrit=ゲリット"`) as Haas's custom vocabulary. If a
+request fails, that utterance goes to Whisper, loaded on first use.
+
+```powershell
+# venv with onnxruntime numpy soundfile tokenizers; a checkout of
+# https://github.com/third-intelligence/Haas-ASR and the Haas-ja-v1.5-int8 folder of
+# third-intelligence/Haas-ja-v1.5-ONNX
+python asr\server.py --haas-repo <Haas-ASR dir> --model <Haas-ja-v1.5-int8 dir>
+```
+
+On 88 utterances of a live stream (no reference transcript, so judged by eye),
+Haas fixed most words large-v3-turbo garbled, kept question marks, and invented
+nothing over laughter or background music. Cohere Transcribe 2.0 came close
+but dropped question marks, which the question judge relies on. Five technical
+terms registered as words changed none of those transcripts, so the
+vocabulary did not insert words that were not said.
+
 ## Speech model
 
 `large-v3-turbo` without a prompt hint was the most accurate of the models

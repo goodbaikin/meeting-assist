@@ -1,8 +1,11 @@
 """Capture the remote side (speaker loopback) and my mic, then transcribe utterances."""
+import base64
 import ctypes
+import json
 import os
 import sys
 import threading
+import urllib.request
 
 import numpy as np
 import soundcard as sc  # must initialise COM before anything else does on this thread
@@ -64,13 +67,27 @@ def capture(label, device, out, stop, active):
                 out.put((label, utterance))
 
 
+def voice_gate():
+    """Silero VAD (CPU): skip utterances with no voice, which ASR models turn into stock phrases."""
+    _add_cuda_dll_dirs()
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    return lambda audio: bool(get_speech_timestamps(audio, VadOptions()))
+
+
+def _clean(text):
+    # Whisper's well-known sign-offs on silence or noise; they never occur in a work meeting
+    for phrase in HALLUCINATIONS:
+        text = text.replace(phrase, "")
+    return text.strip() if text.strip(" 。、!?！？") else ""
+
+
 class Transcriber:
     def __init__(self, model="large-v3-turbo", device="cuda", compute_type="float16", hint=""):
         _add_cuda_dll_dirs()
         from faster_whisper import WhisperModel
-        from faster_whisper.vad import VadOptions, get_speech_timestamps
 
-        self.has_voice = lambda audio: bool(get_speech_timestamps(audio, VadOptions()))
+        self.has_voice = voice_gate()
         self.model = WhisperModel(model, device=device, compute_type=compute_type)
         self.hint = hint or None
         self.lock = threading.Lock()
@@ -88,7 +105,41 @@ class Transcriber:
                 condition_on_previous_text=False, initial_prompt=self.hint,
             )
             text = "".join(s.text for s in segments).strip()
-        # Whisper's well-known sign-offs on silence or noise; they never occur in a work meeting
-        for phrase in HALLUCINATIONS:
-            text = text.replace(phrase, "")
-        return text.strip() if text.strip(" 。、!?！？") else ""
+        return _clean(text)
+
+
+class RemoteTranscriber:
+    """asr/server.py (Haas-ja-v1.5). If a request fails, that utterance goes to a local Whisper,
+    loaded on first use so it costs no GPU memory while the server works."""
+
+    def __init__(self, url, words, fallback, on_fallback):
+        self.url = url.rstrip("/") + "/transcribe"
+        self.words = list(words)
+        self.fallback, self.on_fallback = fallback, on_fallback
+        self.local = None
+        self.has_voice = voice_gate()
+
+    def _post(self, audio, timeout=10):
+        body = json.dumps({"audio": base64.b64encode(np.asarray(audio, dtype=np.float32).tobytes()).decode(),
+                           "words": self.words}).encode()
+        req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)["text"]
+
+    def ready(self):
+        try:
+            self._post(np.zeros(RATE // 2, dtype=np.float32), timeout=3)
+            return True
+        except OSError:
+            return False
+
+    def __call__(self, audio):
+        if not self.has_voice(audio):
+            return ""
+        try:
+            return _clean(self._post(audio))
+        except OSError as e:
+            if self.local is None:
+                self.on_fallback(e)
+                self.local = self.fallback()
+            return self.local(audio)

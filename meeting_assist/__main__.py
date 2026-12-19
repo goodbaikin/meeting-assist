@@ -48,7 +48,7 @@ class App:
         self.logs.mkdir(exist_ok=True)
         self.log = self.open_transcript()
         self.app_log = open(self.logs / "app.log", "a", encoding="utf-8")
-        self.judge_proc = None
+        self.servers = []
         self.judge_ok = None
         try:
             self.context = settings.context_text(self.cfg)
@@ -85,8 +85,10 @@ class App:
                          on_quit=lambda: self.ui.post(self.quit))
         self.ui.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.hide})
-        if self.cfg["judge"]["command"]:
-            self.judge_proc = subprocess.Popen(self.cfg["judge"]["command"], creationflags=subprocess.CREATE_NO_WINDOW)
+        for command in (self.cfg["audio"]["asr_command"], self.cfg["judge"]["command"]):
+            if command:  # cwd: not our folder, so a running server never blocks replacing the app
+                self.servers.append(subprocess.Popen(command, cwd=Path.home(),
+                                                     creationflags=subprocess.CREATE_NO_WINDOW))
         if self.cfg["judge"]["url"]:
             threading.Thread(target=self.wait_for_judge, daemon=True).start()
         threading.Thread(target=self.listen_safely, daemon=True).start()
@@ -94,8 +96,8 @@ class App:
         self.ui.run()
         self.stop.set()
         self.tray.stop()
-        if self.judge_proc:  # /T: a uv venv python.exe is a launcher with the real interpreter as its child
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.judge_proc.pid)],
+        for proc in self.servers:  # /T: a uv venv python.exe is a launcher with the real interpreter as its child
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                            capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def apply_window(self):
@@ -149,7 +151,7 @@ class App:
 
     def listen(self):
         a = self.cfg["audio"]
-        asr = audio.Transcriber(a["model"], a["device"], a["compute_type"], a["hint"])
+        asr = self.transcriber(a)
         for label, dev in audio.open_sources(a["speaker"], a["mic"]).items():
             threading.Thread(target=audio.capture,
                              args=(label, dev, self.segments, self.stop, self.listening),
@@ -166,6 +168,23 @@ class App:
                 self.save_audio(label, utterance, text)
             if self.auto and label == "相手" and text and self.addressed_to_me(text):
                 self.trigger()
+
+    def transcriber(self, a):
+        def whisper():
+            return audio.Transcriber(a["model"], a["device"], a["compute_type"], a["hint"])
+
+        if not a["asr_url"]:
+            return whisper()
+
+        def on_fallback(e):
+            self.status(f"音声認識サーバーに接続できないため、Whisper に切り替えます: {e}", "error")
+
+        asr = audio.RemoteTranscriber(a["asr_url"], a["words"], whisper, on_fallback)
+        for _ in range(45):  # the server loads in a few seconds; do not load Whisper for nothing meanwhile
+            if asr.ready() or self.stop.wait(2):
+                break
+        self.status("音声認識サーバー（Haas）で文字起こしします" if asr.ready() else "音声認識サーバーが起動しません")
+        return asr
 
     def record(self, label, text):
         """Add a transcript line from any thread: meeting state, log file and window."""
