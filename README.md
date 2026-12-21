@@ -26,10 +26,18 @@ documents the fields).
 
 ## Build the exe
 
-`powershell -ExecutionPolicy Bypass -File build.ps1` produces
-`dist\MeetingAssist\MeetingAssist.exe` (about 2 GB, mostly CUDA DLLs) and copies
-`config.toml` and `.env` next to it unless the exe already saved its own. The Whisper model is downloaded to the
-Hugging Face cache on first start, not bundled.
+`powershell -ExecutionPolicy Bypass -File build.ps1` builds the exe (about 2 GB,
+mostly CUDA DLLs) and installs it into `dist\MeetingAssist`, stopping a running
+app first. Only the program files are replaced: `models\`, `runtime\`, `logs\`,
+`config.toml` and `.env` in that folder are kept, and `config.toml` and `.env`
+from the repo are copied only if the folder has none.
+
+Everything the app runs on lives in that one folder. Models go to
+`models\` (the app sets `HF_HOME` there; Whisper downloads on first start), and
+`powershell -ExecutionPolicy Bypass -File setup_servers.ps1` adds the speech and
+judge servers: a venv in `runtime\`, their models in `models\`, and the
+`config.toml` entries that start them (`{app}` in a command stands for the
+folder).
 
 ## Use
 
@@ -73,15 +81,8 @@ thinking aloud while sharing a screen. `judge/` holds a better option: a LoRA on
 [sarashina2.2-3b-onepass-judge-ja](https://huggingface.co/kizuna-intelligence/sarashina2.2-3b-onepass-judge-ja)
 that reads the last eight lines and returns the probability that the latest
 remote line asks me something. It runs as a local server (4-bit, about 3 GB of
-VRAM, about 90 ms per line):
-
-```powershell
-# separate venv: see judge/requirements.txt for the torch line
-python judge\server.py --adapter <adapter dir> --hf-home D:\hf
-```
-
-Set `[judge] url` (and optionally `command`, to start the server with the app)
-in `config.toml`. If the server is unreachable the app falls back to the
+VRAM, about 90 ms per line) that `setup_servers.ps1` configures; it loads the
+adapter from `models\judge-adapter`. If the server is unreachable the app falls back to the
 sentence-ending rule. On one real 80-minute screen-sharing meeting (12
 utterances addressed to me), the sentence-ending rule caught 7 with 25 false
 alarms; the judge, trained only on synthetic transcripts, caught 7 with 1 false
@@ -89,8 +90,9 @@ alarm at threshold 0.3. The untrained judge did no better than the rule.
 
 Training data: `python -m meeting_assist.label logs/<meeting>.txt [config] [.env]`
 asks Claude (through Hermes) to label a finished meeting, writing
-`<meeting>.labels.jsonl`; then
-`python judge\train.py --out <dir> --val val.jsonl train.jsonl ...`.
+`<meeting>.labels.jsonl`; then, with `HF_HOME` set to the app's `models\`,
+`runtime\Scripts\python.exe judge\train.py --out models\judge-adapter --val val.jsonl train.jsonl ...`
+(about 40 minutes on an RTX 5080).
 
 ## Speech server
 
@@ -99,8 +101,8 @@ asks Claude (through Hermes) to label a finished meeting, writing
 Whisper; if a request fails, that utterance goes to Whisper, loaded on first use.
 
 ```powershell
-# Cohere Transcribe 2: a venv with torch (CUDA) and transformers>=5.27
-python asr\server.py cohere --hf-home D:\hf
+# Cohere Transcribe 2 (what setup_servers.ps1 configures)
+python asr\server.py cohere
 # Haas-ja-v1.5 on the CPU: a venv with onnxruntime numpy soundfile tokenizers, a checkout of
 # https://github.com/third-intelligence/Haas-ASR and the Haas-ja-v1.5-int8 folder of
 # third-intelligence/Haas-ja-v1.5-ONNX. audio.words ("written=reading") is its custom vocabulary.

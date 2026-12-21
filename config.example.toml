@@ -19,14 +19,14 @@ mic = ""                      # substring of the microphone; empty = default
 # hallucinations, so it is off by default.
 hint = ""
 asr_url = ""                  # e.g. "http://127.0.0.1:8766": asr/server.py (Cohere Transcribe 2 or Haas) instead of Whisper
-asr_command = ""              # optional: started with the app (see README)
+asr_command = ""              # started with the app; {app} = this folder. setup_servers.ps1 fills it in
 words = []                    # Haas only: terms with readings, e.g. ["Gerrit=ゲリット", "cherry-pick=チェリーピック"]
 save_audio = false            # keep each utterance as a WAV with manifest.tsv under logs/<meeting>/
 
 [judge]
 url = ""                      # e.g. "http://127.0.0.1:8765" (judge/server.py); empty = sentence-ending rules
 threshold = 0.5               # answer when the judge's probability is at least this
-command = ""                  # optional: started with the app, e.g. 'D:\\judge\\.venv\\Scripts\\python.exe judge\\server.py --adapter D:\\judge\\adapter'
+command = ""                  # started with the app; {app} = this folder. setup_servers.ps1 fills it in
 
 [window]
 theme = "dark"                # dark / light

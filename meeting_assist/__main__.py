@@ -87,7 +87,7 @@ class App:
         self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.hide})
         for command in (self.cfg["audio"]["asr_command"], self.cfg["judge"]["command"]):
             if command:  # cwd: not our folder, so a running server never blocks replacing the app
-                self.servers.append(subprocess.Popen(command, cwd=Path.home(),
+                self.servers.append(subprocess.Popen(command.replace("{app}", str(ROOT)), cwd=Path.home(),
                                                      creationflags=subprocess.CREATE_NO_WINDOW))
         if self.cfg["judge"]["url"]:
             threading.Thread(target=self.wait_for_judge, daemon=True).start()
@@ -309,6 +309,8 @@ class App:
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else ROOT / "config.toml"
     os.chdir(ROOT)
+    # every model (Whisper, and the servers', which inherit this) lives next to the app
+    os.environ["HF_HOME"] = str(ROOT / "models")
     App(path).start()
 
 
