@@ -14,6 +14,7 @@ from .segmenter import Segmenter
 
 RATE = 16000
 FRAME = RATE // 10
+CHECK_EVERY = 20  # frames (2 s) between checks whether the device to record has changed
 HALLUCINATIONS = ("ご視聴ありがとうございました", "チャンネル登録よろしくお願いします")
 
 
@@ -33,7 +34,7 @@ def _pick(devices, name):
     for d in devices:
         if name.lower() in d.name.lower():
             return d
-    raise SystemExit(f"audio device not found: {name!r}; available: {[d.name for d in devices]}")
+    raise LookupError(f"audio device not found: {name!r}; available: {[d.name for d in devices]}")
 
 
 def device_names():
@@ -42,29 +43,57 @@ def device_names():
 
 
 def open_sources(speaker_name="", mic_name=""):
-    speaker = _pick(sc.all_speakers(), speaker_name) or sc.default_speaker()
-    loopback = sc.get_microphone(speaker.name, include_loopback=True)
-    mic = _pick(sc.all_microphones(), mic_name) or sc.default_microphone()
-    return {"相手": loopback, "自分": mic}
+    """{label: function returning the device to record now}. An empty name follows the Windows default,
+    so switching between speakers and headphones moves the recording too. Raises if a name matches nothing."""
+    def remote():
+        speaker = _pick(sc.all_speakers(), speaker_name) or sc.default_speaker()
+        return sc.get_microphone(speaker.id, include_loopback=True)
+
+    def mine():
+        return _pick(sc.all_microphones(), mic_name) or sc.default_microphone()
+
+    sources = {"相手": remote, "自分": mine}
+    for find in sources.values():
+        find()
+    return sources
 
 
-def capture(label, device, out, stop, active):
-    """Record one device and put (label, utterance) on `out` until `stop` is set.
+def capture(label, find, out, stop, active, report):
+    """Record `find()` and put (label, utterance) on `out` until `stop` is set.
 
-    While `active` is clear the device keeps being drained so no stale audio is
-    replayed on resume, but nothing is segmented.
+    Every CHECK_EVERY frames `find()` is asked again; when it names another device (the default output
+    was switched) or the device fails (unplugged), recording reopens on the current one. `report(text)`
+    is told about each switch and failure. While `active` is clear the device keeps being drained so
+    no stale audio is replayed on resume, but nothing is segmented.
     """
     ctypes.windll.ole32.CoInitializeEx(None, 0)
-    seg = Segmenter(rate=RATE)
-    with device.recorder(samplerate=RATE, channels=1, blocksize=FRAME) as rec:
-        while not stop.is_set():
-            frame = rec.record(numframes=FRAME)[:, 0]
-            if not active.is_set():
-                seg = Segmenter(rate=RATE)
-                continue
-            utterance = seg.push(frame)
-            if utterance is not None:
-                out.put((label, utterance))
+    current = problem = None
+    while not stop.is_set():
+        try:
+            device = find()
+            if device.id != current:
+                if current is not None or problem:
+                    report(f"{label}の音声を「{device.name}」から取り込みます")
+                current, problem = device.id, None
+            seg = Segmenter(rate=RATE)
+            with device.recorder(samplerate=RATE, channels=1, blocksize=FRAME) as rec:
+                n = 0
+                while not stop.is_set():
+                    frame = rec.record(numframes=FRAME)[:, 0]
+                    n += 1
+                    if n % CHECK_EVERY == 0 and find().id != current:
+                        break
+                    if not active.is_set():
+                        seg = Segmenter(rate=RATE)
+                        continue
+                    utterance = seg.push(frame)
+                    if utterance is not None:
+                        out.put((label, utterance))
+        except Exception as e:  # device unplugged or busy: keep trying, so it resumes when it is back
+            if str(e) != problem:
+                report(f"{label}の音声を取り込めません: {e}")
+            problem, current = str(e), None
+            stop.wait(1)
 
 
 def voice_gate():

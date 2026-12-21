@@ -152,9 +152,10 @@ class App:
     def listen(self):
         a = self.cfg["audio"]
         asr = self.transcriber(a)
-        for label, dev in audio.open_sources(a["speaker"], a["mic"]).items():
+        for label, find in audio.open_sources(a["speaker"], a["mic"]).items():
             threading.Thread(target=audio.capture,
-                             args=(label, dev, self.segments, self.stop, self.listening),
+                             args=(label, find, self.segments, self.stop, self.listening,
+                                   lambda text: self.status(text, self.idle_state())),
                              daemon=True).start()
         self.status("聞き取り中" if self.listening.is_set() else "聞き取りを停止中", self.idle_state())
         while not self.stop.is_set():
