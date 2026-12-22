@@ -73,6 +73,7 @@ class Window:
         self.answer = tk.Text(tab, wrap="char", font=(FONT, 13), height=4, relief="flat", borderwidth=0,
                               highlightthickness=0, padx=12, pady=10, spacing2=2, state="disabled")
         self.answer.pack(fill="both", expand=True, pady=(8, 0))
+        self.answer.tag_config("lead", font=(FONT, 17, "bold"), spacing3=6)  # the line to say out loud
         # read-only, but keep it focusable so the answer can still be selected and copied
         self.answer.bind("<1>", lambda e: self.answer.focus_set())
 
@@ -160,8 +161,9 @@ class Window:
             text = text.lstrip()
         self.answer.config(state="normal")
         self.answer.insert("end", text)
+        self.answer.tag_add("lead", "1.0", "1.end")
         self.answer.config(state="disabled")
-        self.answer.see("end")
+        self.answer.see("1.0")  # the line to say must never scroll away
 
     def add_line(self, label, text):
         t = self.transcript

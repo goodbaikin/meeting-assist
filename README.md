@@ -99,7 +99,18 @@ lines, 29 of them addressed to me):
 | judge, trained mostly on one-to-one meetings (threshold 0.3) | 15 | 24 |
 | judge, with group meetings and my name (threshold 0.05) | 19 | 10 |
 
-Requests that are not phrased as questions and do not name me are still missed.
+The judge sees one line at a time, so it misses most of a conversation I am
+part of: in a 17-minute report to my boss it caught 4 of 18 questions. While I
+have spoken within the last eight lines, the app therefore also asks Hermes
+whenever the remote side pauses for a second, and Hermes may decline
+("（待ち）"), which leaves the previous answer on screen. Replaying that report,
+14 of the 18 got an answer, about 2.5 s after the pause; in a group call I only
+listened to, 14 pauses produced one extra answer. Every automatic request may be
+declined, so false alarms of the judge are filtered too; the button and
+Ctrl+Alt+Q always answer.
+
+Requests that are not phrased as questions, do not name me and come when I have
+not spoken for a while are still missed.
 The threshold comes from the validation set of synthetic meetings; probabilities
 are not calibrated, so take it from `train.py`'s output after each training.
 

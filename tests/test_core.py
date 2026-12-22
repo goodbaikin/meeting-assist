@@ -4,7 +4,7 @@ import json
 import numpy as np
 
 from meeting_assist.detect import is_question
-from meeting_assist.hermes import HermesClient, build_message
+from meeting_assist.hermes import WAIT, HermesClient, Reveal, build_message
 from meeting_assist.meeting import Meeting
 from meeting_assist import settings
 from meeting_assist.segmenter import Segmenter
@@ -56,6 +56,28 @@ def test_typed_input_asks_for_an_answer_to_it_instead_of_the_remote_question():
     spoken = build_message(["[相手] 次ですか"], "", first=False)
     typed = build_message(["[相手] 次ですか", "[入力] IRQL って何？"], "", first=False)
     assert "最後の [入力] に答えて" in typed and "最後の [入力] に答えて" not in spoken
+
+
+def test_only_an_automatic_request_may_be_declined():
+    lines = ["[相手] そうですね"]
+    assert WAIT in build_message(lines, "", first=False, auto=True)
+    assert WAIT not in build_message(lines, "", first=False)
+    assert WAIT not in build_message(lines + ["[入力] メモ"], "", first=False, auto=True)
+
+
+def test_previous_answer_stays_until_a_real_one_arrives():
+    screen = ["前の回答"]
+    reveal = Reveal(screen.clear, screen.append)
+    for d in ("\n（", "待ち", "）", "\n"):
+        reveal.delta(d)
+    assert screen == ["前の回答"] and not reveal.shown
+    reveal = Reveal(screen.clear, screen.append)
+    for d in ("調べ", "ます"):
+        reveal.delta(d)
+    reveal.restart()  # a tool call follows, so that was a preamble
+    for d in ("（", "MANA）の話です", "。"):
+        reveal.delta(d)
+    assert "".join(screen) == "（MANA）の話です。"
 
 
 def test_failed_delivery_resends_lines_and_first_turn_instructions():

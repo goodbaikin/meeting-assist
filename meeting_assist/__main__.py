@@ -13,11 +13,14 @@ import numpy as np
 
 from . import audio, judge, settings
 from .detect import is_question
-from .hermes import HermesClient, build_message
+from .hermes import HermesClient, Reveal, build_message
 from .meeting import Meeting
 from .overlay import Window
 from .settings_tab import SettingsTab
 from .tray import Tray
+
+PAUSE_S = 1.0  # quiet time after which the remote side counts as having finished
+NEAR = 8  # lines: I am part of the conversation when I spoke within this many
 
 # config.toml, .env and logs/ live next to the exe when frozen, else at the repo root
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
@@ -40,7 +43,9 @@ class App:
         self.session_gen = 0
         self.lock = threading.Lock()
         self.busy = False
-        self.pending = False
+        self.pending = None  # None, "auto" or "ask": what to do once the running answer is done
+        self.remote_talking = threading.Event()
+        self.remote_count = 0
         self.told_tray = False
         self.segments = queue.Queue()
         self.stop = threading.Event()
@@ -154,7 +159,8 @@ class App:
         for label, find in audio.open_sources(a["speaker"], a["mic"]).items():
             threading.Thread(target=audio.capture,
                              args=(label, find, self.segments, self.stop, self.listening,
-                                   lambda text: self.status(text, self.idle_state())),
+                                   lambda text: self.status(text, self.idle_state()),
+                                   self.remote_talking if label == "相手" else None),
                              daemon=True).start()
         self.status("聞き取り中" if self.listening.is_set() else "聞き取りを停止中", self.idle_state())
         while not self.stop.is_set():
@@ -166,8 +172,22 @@ class App:
                 self.record(label, text)
             if a["save_audio"]:
                 self.save_audio(label, utterance, text)
-            if self.auto and label == "相手" and text and self.addressed_to_me(text):
-                self.trigger()
+            if label == "相手" and text:
+                self.remote_count += 1
+                if self.auto and self.addressed_to_me(text):
+                    self.trigger(auto=True)
+                elif self.auto and any(ln.startswith("[自分]") for ln in self.meeting.recent(NEAR + 1)[:-1]):
+                    threading.Thread(target=self.answer_after_pause, args=(self.remote_count,), daemon=True).start()
+
+    def answer_after_pause(self, count):
+        """While I am in the conversation most remote lines are for me, whatever their form ("それはどうやってんの",
+        "矛盾してくるの"), and the judge sees only one line at a time. So ask Hermes at each pause; it may say WAIT."""
+        quiet = 0.0
+        while quiet < PAUSE_S:
+            if self.stop.wait(0.1) or self.remote_count != count:
+                return  # the remote side went on: its next line starts this again
+            quiet = 0.0 if self.remote_talking.is_set() else quiet + 0.1
+        self.trigger(auto=True)
 
     def transcriber(self, a):
         def whisper():
@@ -278,42 +298,46 @@ class App:
         self.listen_var.set(not self.listen_var.get())
         self.on_listen_switch()
 
-    def on_tool(self, name):
-        """Text before a tool call is only a preamble; the answer starts over after it."""
-        self.ui.post(self.ui.clear_answer)
-        self.status(f"調べています（{name}）", "busy")
-
-    def trigger(self):
+    def trigger(self, auto=False):
         """Coalesces requests that arrive while an answer is streaming into one follow-up."""
         with self.lock:
             if self.busy:
-                self.pending = True
+                self.pending = "auto" if auto and self.pending != "ask" else "ask"
                 return
             self.busy = True
-        threading.Thread(target=self.answer, daemon=True).start()
+        threading.Thread(target=self.answer, args=(auto,), daemon=True).start()
 
-    def answer(self):
+    def answer(self, auto):
         while True:
             gen, end, new, first = self.meeting.unsent()
             hermes = self.hermes
             if gen != self.session_gen:
                 hermes.session_id, self.session_gen = None, gen
-            self.ui.post(self.ui.clear_answer)
+            if not auto:
+                self.ui.post(self.ui.clear_answer)
+            reveal = Reveal(lambda: self.ui.post(self.ui.clear_answer),
+                            lambda text: self.ui.post(lambda: self.ui.append_answer(text)))
+
+            def on_tool(name, reveal=reveal):
+                reveal.restart()
+                self.status(f"調べています（{name}）", "busy")
+
             self.status("回答案を作成中", "busy")
             try:
                 if hermes.session_id is None:
                     hermes.start(f"会議補助 {dt.datetime.now():%Y-%m-%d %H:%M}")
-                ttfb, total = hermes.ask(build_message(new, self.context, first),
-                                         lambda d: self.ui.post(lambda: self.ui.append_answer(d)), self.on_tool)
+                ttfb, total = hermes.ask(build_message(new, self.context, first, self.cfg["my_name"], auto),
+                                         reveal.delta, on_tool)
                 self.meeting.delivered(gen, end)
-                self.status(f"回答済み（最初の文字 {ttfb or 0:.1f}秒／完了 {total:.1f}秒）", self.idle_state())
+                self.status(f"回答済み（最初の文字 {ttfb or 0:.1f}秒／完了 {total:.1f}秒）" if reveal.shown
+                            else f"返事は不要と判断（{total:.1f}秒）", self.idle_state())
             except Exception as e:  # network or API failure must not kill the listener
                 self.status(f"回答に失敗: {e}", "error")
             with self.lock:
                 if not self.pending:
                     self.busy = False
                     return
-                self.pending = False
+                auto, self.pending = self.pending == "auto", None
 
 
 def main():

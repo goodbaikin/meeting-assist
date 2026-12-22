@@ -4,11 +4,16 @@ import time
 import urllib.request
 
 TYPED = "[入力]"
+WAIT = "（待ち）"
 FIRST_TURN = """これから会議の文字起こしを少しずつ送ります。[相手] は会議の相手、[自分] は私の発言です。
+[相手] には複数の人の声が混ざることがあります。
 [入力] は私が会議中に文字で打った質問かメモで、相手には聞こえていません。
-あなたの役目は、相手の質問に私がその場で口に出せる回答案を出すことです。
-- 1行目に結論を一文で。続けて根拠や補足を最大3行。
-- 根拠のない推測はしない。分からなければ「確認して後で回答します」とし、確認すべき点を1行で示す。
+あなたの役目は、相手の質問に私がその場で口に出せる回答案を出すことです。私は話しながら横目で読むので、短さが最優先です。
+- 1行目は、そのまま読み上げれば答えになる話し言葉の一文（40字まで）。聞かれたことにだけ答える。
+- 続きは、突っ込まれたときの補足を「・」で最大2つ（各40字まで）。要らなければ書かない。
+- 相手が別々の話を混同しているときは、1行目でどの話かを分ける（例:「それはAの話で、Bは別の試験です」）。
+- 必ず私の立場で答える。相手やほかの人が言うことは書かない。
+- 根拠のない推測はしない。確かめていないことは「未確認です」とし、分からなければ「確認して後で回答します」とする。
 - 会議の流れと前提資料で答えられるなら、ツールを使わずすぐ答える。
 - それで足りないときや、[入力] で資料や過去のセッションを指定されたときは、ツールで確かめてから答える。
 - ツールは調べるためだけに使い、ファイルの変更や外部への送信はしない。
@@ -16,20 +21,50 @@ FIRST_TURN = """これから会議の文字起こしを少しずつ送ります�
 
 ASK = """
 直近の相手の質問への回答案を出してください。"""
+ASK_AUTO = f"""
+私が今返す言葉が要るときだけ、回答案を出してください（質問、確認、依頼、誤解や矛盾の指摘など）。
+相手が話の途中、相槌だけ、私がもう答え終えた、ほかの人どうしの会話、のどれかなら「{WAIT}」とだけ返してください。"""
 ASK_TYPED = """
 最後の [入力] に答えてください。質問なら会議の流れを踏まえて簡潔に答え、メモなら「記録しました」とだけ返してください。
 読んでおく資料やセッションの指定なら、読んでから、把握した要点を3行以内で返してください。"""
 
 
-def build_message(new_lines, context, first):
+def build_message(new_lines, context, first, me="", auto=False):
+    """auto: nobody pressed the button, so the model may answer WAIT when no reply is needed."""
     parts = []
     if first:
         parts.append(FIRST_TURN)
+        if me:
+            parts.append(f"私の呼ばれ方（音声認識の聞き間違いを含む）: {me}\n")
         if context:
             parts.append("前提資料:\n" + context)
     parts.append("文字起こし（前回からの追加分）:\n" + ("\n".join(new_lines) or "（追加なし）"))
-    parts.append(ASK_TYPED if any(ln.startswith(TYPED) for ln in new_lines) else ASK)
+    parts.append(ASK_TYPED if any(ln.startswith(TYPED) for ln in new_lines) else ASK_AUTO if auto else ASK)
     return "\n".join(parts)
+
+
+class Reveal:
+    """Keep the previous answer on screen until the new one turns out to be more than WAIT."""
+
+    def __init__(self, clear, show):
+        self.clear, self.show = clear, show
+        self.buf, self.shown = "", False
+
+    def delta(self, text):
+        if self.shown:
+            self.show(text)
+            return
+        self.buf = (self.buf + text).lstrip()
+        if self.buf and not WAIT.startswith(self.buf[:len(WAIT)]):
+            self.clear()
+            self.show(self.buf)
+            self.shown = True
+
+    def restart(self):
+        """Text before a tool call is only a preamble; the answer starts over after it."""
+        if self.shown:
+            self.clear()
+        self.buf, self.shown = "", False
 
 
 class HermesClient:

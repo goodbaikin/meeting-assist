@@ -58,13 +58,14 @@ def open_sources(speaker_name="", mic_name=""):
     return sources
 
 
-def capture(label, find, out, stop, active, report):
+def capture(label, find, out, stop, active, report, talking=None):
     """Record `find()` and put (label, utterance) on `out` until `stop` is set.
 
     Every CHECK_EVERY frames `find()` is asked again; when it names another device (the default output
     was switched) or the device fails (unplugged), recording reopens on the current one. `report(text)`
     is told about each switch and failure. While `active` is clear the device keeps being drained so
-    no stale audio is replayed on resume, but nothing is segmented.
+    no stale audio is replayed on resume, but nothing is segmented. `talking` (an Event) is set while
+    an utterance is in progress.
     """
     ctypes.windll.ole32.CoInitializeEx(None, 0)
     current = problem = None
@@ -85,14 +86,20 @@ def capture(label, find, out, stop, active, report):
                         break
                     if not active.is_set():
                         seg = Segmenter(rate=RATE)
+                        if talking:
+                            talking.clear()
                         continue
                     utterance = seg.push(frame)
+                    if talking:
+                        (talking.set if seg.buf else talking.clear)()
                     if utterance is not None:
                         out.put((label, utterance))
         except Exception as e:  # device unplugged or busy: keep trying, so it resumes when it is back
             if str(e) != problem:
                 report(f"{label}の音声を取り込めません: {e}")
             problem, current = str(e), None
+            if talking:
+                talking.clear()
             stop.wait(1)
 
 
