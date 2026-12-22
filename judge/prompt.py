@@ -5,9 +5,10 @@ INSTR = "次の文章を読んで、質問に「はい」か「いいえ」だ�
 CONTEXT_LINES = 8
 
 
-def state(context, text):
+def state(context, text, me=""):
     ctx = "\n".join(context[-CONTEXT_LINES:]) or "（なし）"
-    return ("会議の文字起こしです。[相手]は会議の相手、[自分]は私です。音声認識の誤りを含みます。\n"
+    who = f"私（{me}）" if me else "私"
+    return (f"会議の文字起こしです。[相手]は会議の相手、[自分]は{who}です。音声認識の誤りを含みます。\n"
             f"直前の発言:\n{ctx}\n判定する発言:\n[相手] {text}")
 
 
@@ -23,6 +24,6 @@ class Encoder:
     def ids(self, s):
         return self.tok(s, add_special_tokens=False)["input_ids"]
 
-    def __call__(self, context, text):
+    def __call__(self, context, text, me=""):
         # the passage and the question are tokenised separately, as the base judge was trained
-        return self.ids(f"{self.head}文章: {state(context, text)}\n\n") + self.ids(f"{INSTR}\n質問: {NOUL_Q}{self.tail}")
+        return self.ids(f"{self.head}文章: {state(context, text, me)}\n\n") + self.ids(f"{INSTR}\n質問: {NOUL_Q}{self.tail}")

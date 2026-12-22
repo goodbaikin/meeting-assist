@@ -1,7 +1,7 @@
 """Local judge server for meeting-assist.
 
 python judge/server.py --adapter <dir> [--port 8765] [--bf16] [--hf-home D:\\hf]
-POST /judge {"context": ["[相手] ...", "[自分] ..."], "text": "..."} -> {"p": 0.93}
+POST /judge {"context": ["[相手] ...", "[自分] ..."], "text": "...", "me": "my name"} -> {"p": 0.93}
 """
 import argparse
 import json
@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         with lock:
-            p = probability(model, enc, body.get("context", []), body["text"])
+            p = probability(model, enc, body.get("context", []), body["text"], body.get("me", ""))
         data = json.dumps({"p": p}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

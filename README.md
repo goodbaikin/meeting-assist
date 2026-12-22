@@ -84,10 +84,22 @@ that reads the last eight lines and returns the probability that the latest
 remote line asks me something. It runs as a local server (4-bit, about 3 GB of
 VRAM, about 90 ms per line) that `setup_servers.ps1` configures; it loads the
 adapter from `models\judge-adapter`. If the server is unreachable the app falls back to the
-sentence-ending rule. On one real 80-minute screen-sharing meeting (12
-utterances addressed to me), the sentence-ending rule caught 7 with 25 false
-alarms; the judge, trained only on synthetic transcripts, caught 7 with 1 false
-alarm at threshold 0.3. The untrained judge did no better than the rule.
+sentence-ending rule.
+
+The remote side of a group call is one mixed channel, so the judge is also told
+how others address me (`my_name`, 自分の名前 in the 設定 tab). On three real
+meetings never used for training (one one-to-one, two group calls, 1,391 judged
+lines, 29 of them addressed to me):
+
+| | Caught | False alarms |
+|---|---|---|
+| sentence-ending rule | 16 | 87 |
+| judge, trained mostly on one-to-one meetings (threshold 0.3) | 15 | 24 |
+| judge, with group meetings and my name (threshold 0.05) | 19 | 10 |
+
+Requests that are not phrased as questions and do not name me are still missed.
+The threshold comes from the validation set of synthetic meetings; probabilities
+are not calibrated, so take it from `train.py`'s output after each training.
 
 Training data: `python -m meeting_assist.label logs/<meeting>.txt [config] [.env]`
 asks Claude (through Hermes) to label a finished meeting, writing

@@ -21,13 +21,13 @@ def load(q4=True, adapter=None, train=False):
     return model, Encoder(tok)
 
 
-def answer_logits(model, enc, context, text):
+def answer_logits(model, enc, context, text, me=""):
     """Next-token logits over the whole vocabulary at the answer position."""
-    x = torch.tensor([enc(context, text)], device=model.device)
+    x = torch.tensor([enc(context, text, me)], device=model.device)
     return model(input_ids=x, logits_to_keep=1).logits[0, -1].float()
 
 
 @torch.no_grad()
-def probability(model, enc, context, text):
-    logits = answer_logits(model, enc, context, text)
+def probability(model, enc, context, text, me=""):
+    logits = answer_logits(model, enc, context, text, me)
     return torch.softmax(logits[[enc.yes, enc.no]], dim=-1)[0].item()

@@ -23,6 +23,7 @@ class SettingsTab:
         self.api_key = self._entry("API キー", h["api_key"], show="•")
 
         self._section("回答")
+        self.my_name = self._entry("自分の名前（呼ばれ方）", cfg["my_name"])
         self.auto = self._switch("相手の質問に自動で回答する", cfg["auto_answer"])
         self._label("前提資料")
         files = ttk.Frame(self.body)
@@ -130,6 +131,7 @@ class SettingsTab:
     def _save(self):
         cfg = copy.deepcopy(self.cfg)
         device = lambda v: "" if v == DEFAULT_DEVICE else v  # noqa: E731
+        cfg["my_name"] = self.my_name.get().strip()
         cfg["auto_answer"] = self.auto.get()
         cfg["context_files"] = list(self.files.get(0, "end"))
         cfg["hermes"].update(base_url=self.base_url.get().strip(), profile=self.profile.get().strip())

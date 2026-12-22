@@ -6,6 +6,7 @@ from pathlib import Path
 KEY_NAME = "MEETING_ASSIST_API_KEY"
 
 DEFAULTS = {
+    "my_name": "",  # how others address me; tells the judge and the labeller who "me" is
     "auto_answer": True,
     "listening": True,  # the last on/off of 聞き取り, restored at start
     "context_files": [],

@@ -1,4 +1,4 @@
-"""LoRA-tune the judge on rows of {"context": [...], "text": ..., "label": 0|1}.
+"""LoRA-tune the judge on rows of {"context": [...], "text": ..., "label": 0|1, "me": my name (optional)}.
 
 python judge/train.py --out adapter_dir --val val.jsonl [--test test.jsonl] train1.jsonl [train2.jsonl ...]
 Prints the best-F1 threshold on --val (use it as judge.threshold) and on --test when given.
@@ -38,7 +38,7 @@ def rows(path):
 @torch.no_grad()
 def report(name, items):
     model.eval()
-    probs = [probability(model, enc, it["context"], it["text"]) for it in items]
+    probs = [probability(model, enc, it["context"], it["text"], it.get("me", "")) for it in items]
     model.train()
     pairs = sorted(((p, it["label"]) for p, it in zip(probs, items) if it["label"] is not None), key=lambda t: -t[0])
     P = sum(lab for _, lab in pairs)
@@ -65,7 +65,7 @@ for ep in range(args.epochs):
     random.shuffle(data)
     for k, r in enumerate(data):
         target = torch.tensor([enc.yes if r["label"] else enc.no], device=model.device)
-        loss = torch.nn.functional.cross_entropy(answer_logits(model, enc, r["context"], r["text"])[None], target)
+        loss = torch.nn.functional.cross_entropy(answer_logits(model, enc, r["context"], r["text"], r.get("me", ""))[None], target)
         (loss / ACC).backward()
         if (k + 1) % ACC == 0:
             opt.step()

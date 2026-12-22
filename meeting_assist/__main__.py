@@ -221,7 +221,7 @@ class App:
             return is_question(text)
         context = self.meeting.recent(9)[:-1]  # the utterance itself was just recorded
         try:
-            p = judge.probability(j["url"], context, text)
+            p = judge.probability(j["url"], context, text, self.cfg["my_name"])
         except OSError as e:  # server still loading or down: keep answering with the old rules
             if self.judge_ok is None:  # still loading: wait_for_judge reports when it is up
                 return is_question(text)
