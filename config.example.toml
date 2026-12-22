@@ -1,6 +1,6 @@
 # Optional: every setting can be edited in the 設定 tab, which writes config.toml.
 # The API key lives in .env as MEETING_ASSIST_API_KEY=... (also editable in the tab).
-my_name = ""                  # how others address me, so questions to other people are not taken as mine
+my_name = ""                  # how others address me, plus misheard forms: "山田、山打"; other names are taken as other people
 auto_answer = true            # answer automatically when the remote side asks a question
 context_files = []            # notes sent once per meeting, e.g. ['C:/notes/project.md']
 

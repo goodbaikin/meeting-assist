@@ -87,7 +87,9 @@ adapter from `models\judge-adapter`. If the server is unreachable the app falls 
 sentence-ending rule.
 
 The remote side of a group call is one mixed channel, so the judge is also told
-how others address me (`my_name`, 自分の名前 in the 設定 tab). On three real
+how others address me (`my_name`, 自分の名前 in the 設定 tab). List the forms
+speech recognition turns the name into as well, separated by 、: a question to a
+misheard name otherwise counts as one to somebody else. On three real
 meetings never used for training (one one-to-one, two group calls, 1,391 judged
 lines, 29 of them addressed to me):
 
