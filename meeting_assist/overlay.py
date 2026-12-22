@@ -56,6 +56,7 @@ class Window:
         tab = self.answer_tab
         head = ttk.Frame(tab)
         head.pack(fill="x")
+        self.head = head
         self.dot = ttk.Label(head, text="●", font=(FONT, 11))
         self.dot.pack(side="left")
         self.status = ttk.Label(head, font=(FONT, 10), anchor="w")
@@ -75,7 +76,7 @@ class Window:
         # read-only, but keep it focusable so the answer can still be selected and copied
         self.answer.bind("<1>", lambda e: self.answer.focus_set())
 
-    def add_controls(self, on_answer, listening, auto, on_text):
+    def add_controls(self, on_answer, listening, auto, on_text, on_new_meeting):
         """listening / auto: (BooleanVar, callback) pairs; on_text(str) gets typed input."""
         self.placeholder_on = False
 
@@ -94,6 +95,8 @@ class Window:
         self.input.bind("<FocusIn>", clear_placeholder)
         self.input.bind("<FocusOut>", lambda _: self._show_placeholder())
         self.input.bind("<Return>", send)
+        ttk.Button(self.head, text="新しい会議", command=on_new_meeting).pack(
+            side="right", padx=(6, 0), before=self.status)  # so a long status cannot push it out
         ttk.Button(self.bar, text="回答する  Ctrl+Alt+Q", style="Accent.TButton",
                    command=on_answer).pack(side="left")
         for text, (var, command) in (("自動回答", auto), ("聞き取り", listening)):
@@ -153,6 +156,8 @@ class Window:
         self.answer.config(state="disabled")
 
     def append_answer(self, text):
+        if self.answer.index("end-1c") == "1.0":  # text after a tool call starts with blank lines
+            text = text.lstrip()
         self.answer.config(state="normal")
         self.answer.insert("end", text)
         self.answer.config(state="disabled")

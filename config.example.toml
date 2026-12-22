@@ -1,7 +1,6 @@
 # Optional: every setting can be edited in the 設定 tab, which writes config.toml.
 # The API key lives in .env as MEETING_ASSIST_API_KEY=... (also editable in the tab).
 auto_answer = true            # answer automatically when the remote side asks a question
-new_meeting_after_min = 10    # after this much silence the next utterance opens a new Hermes session
 context_files = []            # notes sent once per meeting, e.g. ['C:/notes/project.md']
 
 [hermes]

@@ -24,12 +24,6 @@ class SettingsTab:
 
         self._section("回答")
         self.auto = self._switch("相手の質問に自動で回答する", cfg["auto_answer"])
-        self.gap = tk.IntVar(value=cfg["new_meeting_after_min"])
-        self._label("新しい会議とみなす空白")
-        box = ttk.Frame(self.body)
-        ttk.Spinbox(box, from_=1, to=180, width=5, textvariable=self.gap).pack(side="left")
-        ttk.Label(box, text="分").pack(side="left", padx=(6, 0))
-        self._place(box)
         self._label("前提資料")
         files = ttk.Frame(self.body)
         # Segoe UI: Japanese UI fonts draw "\\" as a yen sign, which garbles paths
@@ -137,11 +131,6 @@ class SettingsTab:
         cfg = copy.deepcopy(self.cfg)
         device = lambda v: "" if v == DEFAULT_DEVICE else v  # noqa: E731
         cfg["auto_answer"] = self.auto.get()
-        try:
-            cfg["new_meeting_after_min"] = max(1, int(self.gap.get()))
-        except (tk.TclError, ValueError):
-            self.message.config(text="空白の分数は整数で入れてください")
-            return
         cfg["context_files"] = list(self.files.get(0, "end"))
         cfg["hermes"].update(base_url=self.base_url.get().strip(), profile=self.profile.get().strip())
         cfg["audio"].update(speaker=device(self.speaker.get()), mic=device(self.mic.get()),

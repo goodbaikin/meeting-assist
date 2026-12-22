@@ -1,7 +1,10 @@
+import io
+import json
+
 import numpy as np
 
 from meeting_assist.detect import is_question
-from meeting_assist.hermes import build_message
+from meeting_assist.hermes import HermesClient, build_message
 from meeting_assist.meeting import Meeting
 from meeting_assist import settings
 from meeting_assist.segmenter import Segmenter
@@ -55,16 +58,8 @@ def test_typed_input_asks_for_an_answer_to_it_instead_of_the_remote_question():
     assert "最後の [入力] に答えて" in typed and "最後の [入力] に答えて" not in spoken
 
 
-class Clock:
-    def __init__(self):
-        self.t = 0.0
-
-    def __call__(self):
-        return self.t
-
-
 def test_failed_delivery_resends_lines_and_first_turn_instructions():
-    m = Meeting(gap_s=600, clock=Clock())
+    m = Meeting()
     m.add("[相手] a")
     gen, end, new, first = m.unsent()
     assert (new, first) == (["[相手] a"], True)
@@ -77,21 +72,28 @@ def test_failed_delivery_resends_lines_and_first_turn_instructions():
     assert m.unsent()[2:] == (["[相手] c"], False)
 
 
-def test_long_silence_opens_a_new_meeting_and_ignores_stale_delivery():
-    clock = Clock()
-    m = Meeting(gap_s=600, clock=clock)
+def test_stream_reports_tool_calls_and_answer_text(monkeypatch):
+    events = [("assistant.delta", {"delta": "確認します"}), ("tool.started", {"tool_name": "read_file"}),
+              ("assistant.delta", {"delta": "結論"})]
+    body = "".join(f"event: {e}\ndata: {json.dumps(d)}\n\n" for e, d in events).encode()
+    client, seen = HermesClient("http://x", "k", "p"), []
+    monkeypatch.setattr(client, "_post", lambda path, msg: io.BytesIO(body))
+    client.ask("q", seen.append, lambda name: seen.append(("tool", name)))
+    assert seen == ["確認します", ("tool", "read_file"), "結論"]
+
+
+def test_new_meeting_drops_old_lines_and_ignores_stale_delivery():
+    m = Meeting()
     m.add("[相手] old")
     stale_gen, stale_end, _, _ = m.unsent()
-    clock.t = 599
-    assert not m.add("[相手] still the same meeting")
-    clock.t = 599 + 600
-    assert m.add("[相手] next meeting")
+    m.new()
+    m.add("[相手] next meeting")
     m.delivered(stale_gen, stale_end)  # an answer from the old meeting finishing late
     assert m.unsent()[2:] == (["[相手] next meeting"], True)
 
 
 def test_resend_all_reprimes_a_new_session_with_the_whole_meeting():
-    m = Meeting(gap_s=600, clock=Clock())
+    m = Meeting()
     m.add("[相手] a")
     gen, end, _, _ = m.unsent()
     m.delivered(gen, end)

@@ -19,8 +19,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 ```
 
 Everything else is set in the 設定 tab: Hermes URL, profile and API key, audio
-devices, speech model, context files, the silence that starts a new meeting,
-theme, always-on-top, capture exclusion and close-to-tray. It writes
+devices, speech model, context files, theme, always-on-top, capture exclusion and close-to-tray. It writes
 `config.toml` next to the app and the key to `.env` (`config.example.toml`
 documents the fields).
 
@@ -49,6 +48,7 @@ seconds while the Whisper model loads.
 | 回答する | Ctrl+Alt+Q | Draft an answer to the latest question now |
 | text box | Enter | Ask a typed question or leave a note in the same session (works while listening is paused) |
 | 聞き取り switch | tray menu | Pause / resume listening (paused audio is discarded) |
+| 新しい会議 | | Start a new session and transcript file (restarting the app does the same) |
 | 自動回答 switch | Ctrl+Alt+A | Toggle automatic answers |
 | close button | Ctrl+Alt+H | Hide to the notification area (or the taskbar if close-to-tray is off) |
 
@@ -57,10 +57,11 @@ Double-click the tray icon to bring the window back; quit from its menu.
 Each meeting gets one Hermes session, opened on the first answer request. Each
 request sends only the transcript added since the last delivered one, so earlier
 context stays in the prompt cache; a failed request is resent in full next
-time. After `new_meeting_after_min` (default 10) minutes without speech,
-whether listening was paused or the room was quiet, the next utterance starts a
-new meeting: a new session and a new transcript file. Short pauses keep the
-same session so answers still see the earlier discussion. Sessions use the
+time. A silence never ends a meeting, however long, so notes typed beforehand
+stay in effect; press 新しい会議 or restart the app to start the next one. The
+profile answers from the conversation when it can and uses its tools only to
+look something up, so before a meeting you can type a file or session ID to
+read. Sessions use the
 source `meeting-assist`; exclude it from any job that mines sessions into
 long-term memory, because the transcript is sent as user messages. Transcripts
 are saved under `logs/`, status changes and errors under `logs/app.log` (the

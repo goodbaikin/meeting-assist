@@ -9,13 +9,16 @@ FIRST_TURN = """これから会議の文字起こしを少しずつ送ります�
 あなたの役目は、相手の質問に私がその場で口に出せる回答案を出すことです。
 - 1行目に結論を一文で。続けて根拠や補足を最大3行。
 - 根拠のない推測はしない。分からなければ「確認して後で回答します」とし、確認すべき点を1行で示す。
-- 速さが最優先なので、ツールは使わずに答える。
+- 会議の流れと前提資料で答えられるなら、ツールを使わずすぐ答える。
+- それで足りないときや、[入力] で資料や過去のセッションを指定されたときは、ツールで確かめてから答える。
+- ツールは調べるためだけに使い、ファイルの変更や外部への送信はしない。
 """
 
 ASK = """
 直近の相手の質問への回答案を出してください。"""
 ASK_TYPED = """
-最後の [入力] に答えてください。質問なら会議の流れを踏まえて簡潔に答え、メモなら「記録しました」とだけ返してください。"""
+最後の [入力] に答えてください。質問なら会議の流れを踏まえて簡潔に答え、メモなら「記録しました」とだけ返してください。
+読んでおく資料やセッションの指定なら、読んでから、把握した要点を3行以内で返してください。"""
 
 
 def build_message(new_lines, context, first):
@@ -47,7 +50,7 @@ class HermesClient:
             self.session_id = json.load(r)["session"]["id"]
         return self.session_id
 
-    def ask(self, message, on_delta):
+    def ask(self, message, on_delta, on_tool=lambda name: None):
         """Stream one turn; returns (seconds to first delta, total seconds)."""
         t0 = time.monotonic()
         first = None
@@ -61,6 +64,8 @@ class HermesClient:
                     if first is None:
                         first = time.monotonic() - t0
                     on_delta(json.loads(line[6:]).get("delta", ""))
+                elif line.startswith("data: ") and event == "tool.started":
+                    on_tool(json.loads(line[6:]).get("tool_name") or "")
                 elif line.startswith("data: ") and event in ("error", "run.failed"):
                     raise RuntimeError(line[6:][:300])
         return first, time.monotonic() - t0

@@ -36,7 +36,7 @@ class App:
         self.listening = threading.Event()
         if self.cfg["listening"]:
             self.listening.set()
-        self.meeting = Meeting(self.cfg["new_meeting_after_min"] * 60)
+        self.meeting = Meeting()
         self.session_gen = 0
         self.lock = threading.Lock()
         self.busy = False
@@ -75,7 +75,7 @@ class App:
 
     def start(self):
         self.ui.add_controls(self.trigger, (self.listen_var, self.on_listen_switch),
-                             (self.auto_var, self.on_auto_switch), self.on_text)
+                             (self.auto_var, self.on_auto_switch), self.on_text, self.new_meeting)
         speakers, mics = audio.device_names()
         self.settings_tab = SettingsTab(self.ui.settings_tab, self.cfg, speakers, mics, self.save_settings)
         self.apply_window()
@@ -135,7 +135,6 @@ class App:
         self.cfg = cfg
         self.auto = cfg["auto_answer"]
         self.auto_var.set(self.auto)
-        self.meeting.gap_s = cfg["new_meeting_after_min"] * 60
         if cfg["hermes"] != old["hermes"] or context != self.context:
             self.context = context
             self.hermes = self.new_client()
@@ -191,13 +190,19 @@ class App:
         """Add a transcript line from any thread: meeting state, log file and window."""
         line = f"[{label}] {text}"
         with self.lock:
-            if self.meeting.add(line):
-                self.log.close()
-                self.log = self.open_transcript()
-                self.status("長い空白のあとなので、新しい会議として扱います")
+            self.meeting.add(line)
             self.log.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
             self.log.flush()
         self.ui.post(lambda: self.ui.add_line(label, text))
+
+    def new_meeting(self):
+        """The next line goes to a new Hermes session and transcript file."""
+        with self.lock:
+            self.meeting.new()
+            self.log.close()
+            self.log = self.open_transcript()
+        self.ui.clear_answer()
+        self.status("新しい会議を始めました", self.idle_state())
 
     def wait_for_judge(self):
         """The server loads alongside Whisper (~20 s); report when it answers, even if no question came yet."""
@@ -273,6 +278,11 @@ class App:
         self.listen_var.set(not self.listen_var.get())
         self.on_listen_switch()
 
+    def on_tool(self, name):
+        """Text before a tool call is only a preamble; the answer starts over after it."""
+        self.ui.post(self.ui.clear_answer)
+        self.status(f"調べています（{name}）", "busy")
+
     def trigger(self):
         """Coalesces requests that arrive while an answer is streaming into one follow-up."""
         with self.lock:
@@ -294,7 +304,7 @@ class App:
                 if hermes.session_id is None:
                     hermes.start(f"会議補助 {dt.datetime.now():%Y-%m-%d %H:%M}")
                 ttfb, total = hermes.ask(build_message(new, self.context, first),
-                                         lambda d: self.ui.post(lambda: self.ui.append_answer(d)))
+                                         lambda d: self.ui.post(lambda: self.ui.append_answer(d)), self.on_tool)
                 self.meeting.delivered(gen, end)
                 self.status(f"回答済み（最初の文字 {ttfb or 0:.1f}秒／完了 {total:.1f}秒）", self.idle_state())
             except Exception as e:  # network or API failure must not kill the listener

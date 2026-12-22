@@ -1,36 +1,29 @@
 """Transcript of the current meeting and how much of it Hermes has received."""
 import threading
-import time
 
 
 class Meeting:
-    """A silence of `gap_s` or more starts a new meeting (and so a new Hermes session).
+    """One meeting is one Hermes session; only `new()` starts another, never a silence.
 
     Nothing counts as sent until `delivered()` confirms it, so a failed request
     resends the same lines, including the first-turn instructions.
     """
 
-    def __init__(self, gap_s, clock=time.monotonic):
-        self.gap_s = gap_s
-        self.clock = clock
+    def __init__(self):
         self.lock = threading.Lock()
         self.gen = 0
         self.lines = []
         self.sent = 0
         self.primed = False
-        self.last = None
 
     def add(self, line):
-        """Append a line; returns True when it opened a new meeting."""
         with self.lock:
-            now = self.clock()
-            rotated = bool(self.lines) and now - self.last >= self.gap_s
-            if rotated:
-                self.gen += 1
-                self.lines, self.sent, self.primed = [], 0, False
             self.lines.append(line)
-            self.last = now
-            return rotated
+
+    def new(self):
+        with self.lock:
+            self.gen += 1
+            self.lines, self.sent, self.primed = [], 0, False
 
     def recent(self, n):
         with self.lock:
