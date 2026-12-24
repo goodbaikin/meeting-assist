@@ -53,6 +53,7 @@ seconds while the Whisper model loads.
 | close button | Ctrl+Alt+H | Hide to the notification area (or the taskbar if close-to-tray is off) |
 
 Double-click the tray icon to bring the window back; quit from its menu.
+Starting the app again while it runs only brings its window to the front.
 
 Each meeting gets one Hermes session, opened on the first answer request. Each
 request sends only the transcript added since the last delivered one, so earlier

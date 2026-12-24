@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, judge, settings
+from . import audio, judge, settings, single
 from .detect import is_question
 from .hermes import HermesClient, Reveal, build_message
 from .meeting import Meeting
@@ -78,7 +78,9 @@ class App:
     def idle_state(self):
         return "listening" if self.listening.is_set() else "paused"
 
-    def start(self):
+    def start(self, instance):
+        threading.Thread(target=single.watch, daemon=True,
+                         args=(instance, self.stop, lambda: self.ui.post(self.ui.show))).start()
         self.ui.add_controls(self.trigger, (self.listen_var, self.on_listen_switch),
                              (self.auto_var, self.on_auto_switch), self.on_text, self.new_meeting)
         speakers, mics = audio.device_names()
@@ -341,11 +343,14 @@ class App:
 
 
 def main():
+    instance = single.claim()
+    if instance is None:
+        return
     path = sys.argv[1] if len(sys.argv) > 1 else ROOT / "config.toml"
     os.chdir(ROOT)
     # every model (Whisper, and the servers', which inherit this) lives next to the app
     os.environ["HF_HOME"] = str(ROOT / "models")
-    App(path).start()
+    App(path).start(instance)
 
 
 if __name__ == "__main__":
