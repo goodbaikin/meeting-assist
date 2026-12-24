@@ -1,8 +1,7 @@
-"""Entry point: python -m meeting_assist [config.toml]"""
+"""Entry point: python -m meeting_assist [--server] [config.toml]"""
 import datetime as dt
 import os
 import queue
-import subprocess
 import sys
 import threading
 import tkinter as tk
@@ -11,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, judge, settings, single
+from . import audio, judge, servers, settings, single
 from .detect import is_question
 from .hermes import HermesClient, Reveal, build_message
 from .meeting import Meeting
@@ -95,9 +94,7 @@ class App:
         a, j = self.cfg["audio"], self.cfg["judge"]
         for url, command in ((a["asr_url"], a["asr_command"]), (j["url"], j["command"])):
             if command and settings.on_this_pc(url):
-                # cwd: not our folder, so a running server never blocks replacing the app
-                self.servers.append(subprocess.Popen(command.replace("{app}", str(ROOT)), cwd=Path.home(),
-                                                     creationflags=subprocess.CREATE_NO_WINDOW))
+                self.servers.append(servers.start(command, ROOT))
         if j["url"]:
             threading.Thread(target=self.wait_for_judge, daemon=True).start()
         threading.Thread(target=self.listen_safely, daemon=True).start()
@@ -105,9 +102,7 @@ class App:
         self.ui.run()
         self.stop.set()
         self.tray.stop()
-        for proc in self.servers:  # /T: a uv venv python.exe is a launcher with the real interpreter as its child
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                           capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        servers.stop(self.servers)
 
     def apply_window(self):
         self.ui.apply(self.cfg["window"])
@@ -349,11 +344,15 @@ def main():
     instance = single.claim()
     if instance is None:
         return
-    path = sys.argv[1] if len(sys.argv) > 1 else ROOT / "config.toml"
+    args = [a for a in sys.argv[1:] if a != "--server"]
+    path = args[0] if args else ROOT / "config.toml"
     os.chdir(ROOT)
     # every model (Whisper, and the servers', which inherit this) lives next to the app
     os.environ["HF_HOME"] = str(ROOT / "models")
-    App(path).start(instance)
+    if "--server" in sys.argv[1:]:
+        servers.serve(settings.load(path, ENV), ROOT, instance)
+    else:
+        App(path).start(instance)
 
 
 if __name__ == "__main__":
