@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.request
 
 import numpy as np
@@ -145,14 +146,16 @@ class Transcriber:
 
 
 class RemoteTranscriber:
-    """asr/server.py (Cohere Transcribe 2 or Haas-ja-v1.5). If a request fails, that utterance goes to a local Whisper,
-    loaded on first use so it costs no GPU memory while the server works."""
+    """asr/server.py (Cohere Transcribe 2 or Haas-ja-v1.5). While it does not answer, utterances go to a local Whisper,
+    loaded on first use so it costs no GPU memory while the server works. The server is polled in the background
+    meanwhile: a PC that is off makes every request run into its timeout, too slow for a meeting."""
 
     def __init__(self, url, words, fallback, on_fallback):
         self.url = url.rstrip("/") + "/transcribe"
         self.words = list(words)
         self.fallback, self.on_fallback = fallback, on_fallback
         self.local = None
+        self.down = False
         self.has_voice = voice_gate()
 
     def _post(self, audio, timeout=10):
@@ -172,10 +175,22 @@ class RemoteTranscriber:
     def __call__(self, audio):
         if not self.has_voice(audio):
             return ""
-        try:
-            return _clean(self._post(audio))
-        except OSError as e:
-            if self.local is None:
+        if not self.down:
+            try:
+                return _clean(self._post(audio))
+            except OSError as e:
                 self.on_fallback(e)
-                self.local = self.fallback()
-            return self.local(audio)
+                self.wait_for_server()
+        if self.local is None:
+            self.local = self.fallback()
+        return self.local(audio)
+
+    def wait_for_server(self):
+        """Use Whisper until the server answers again."""
+        def poll():
+            while not self.ready():
+                time.sleep(5)
+            self.down = False
+
+        self.down = True
+        threading.Thread(target=poll, daemon=True).start()

@@ -127,6 +127,14 @@ asks Claude (through Hermes) to label a finished meeting, writing
 `audio.asr_url` set, the app sends each utterance there instead of loading
 Whisper; if a request fails, that utterance goes to Whisper, loaded on first use.
 
+Both servers can run on another PC, to keep this one's GPU free. Start them there
+with `--host 0.0.0.0` and enter the address (`192.168.1.30` is enough) under
+サーバー in the 設定 tab. The app starts only servers on 127.0.0.1 itself. There is
+no login and the audio travels unencrypted, so use a trusted network and let the
+firewall admit only this PC to ports 8765 and 8766. Measured on an RTX 5080 with
+the driver's share included, the judge takes 3.2 GB, Cohere 2B 4.6 GB and Nano
+1.4 GB (`cohere --model CohereLabs/cohere-transcribe-2.0-nano`).
+
 ```powershell
 # Cohere Transcribe 2 (what setup_servers.ps1 configures)
 python asr\server.py cohere

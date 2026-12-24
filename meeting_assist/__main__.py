@@ -54,7 +54,7 @@ class App:
         self.log = self.open_transcript()
         self.app_log = open(self.logs / "app.log", "a", encoding="utf-8")
         self.servers = []
-        self.judge_ok = None
+        self.judge_ok = False
         try:
             self.context = settings.context_text(self.cfg)
         except OSError as e:
@@ -92,11 +92,13 @@ class App:
                          on_quit=lambda: self.ui.post(self.quit))
         self.ui.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.ui.register_hotkeys({"Q": self.trigger, "A": self.toggle_auto, "H": self.hide})
-        for command in (self.cfg["audio"]["asr_command"], self.cfg["judge"]["command"]):
-            if command:  # cwd: not our folder, so a running server never blocks replacing the app
+        a, j = self.cfg["audio"], self.cfg["judge"]
+        for url, command in ((a["asr_url"], a["asr_command"]), (j["url"], j["command"])):
+            if command and settings.on_this_pc(url):
+                # cwd: not our folder, so a running server never blocks replacing the app
                 self.servers.append(subprocess.Popen(command.replace("{app}", str(ROOT)), cwd=Path.home(),
                                                      creationflags=subprocess.CREATE_NO_WINDOW))
-        if self.cfg["judge"]["url"]:
+        if j["url"]:
             threading.Thread(target=self.wait_for_judge, daemon=True).start()
         threading.Thread(target=self.listen_safely, daemon=True).start()
         self.status("音声認識モデルを読み込み中", "loading")
@@ -147,7 +149,8 @@ class App:
             self.hermes = self.new_client()
             self.meeting.resend_all()
         self.apply_window()
-        return "保存しました" + ("。音声の設定は再起動後に反映されます" if cfg["audio"] != old["audio"] else "")
+        restart = cfg["audio"] != old["audio"] or cfg["judge"] != old["judge"]
+        return "保存しました" + ("。音声とサーバーの設定は再起動後に反映されます" if restart else "")
 
     def listen_safely(self):
         try:
@@ -202,10 +205,15 @@ class App:
             self.status(f"音声認識サーバーに接続できないため、Whisper に切り替えます: {e}", "error")
 
         asr = audio.RemoteTranscriber(a["asr_url"], a["words"], whisper, on_fallback)
-        for _ in range(45):  # the server loads in a few seconds; do not load Whisper for nothing meanwhile
-            if asr.ready() or self.stop.wait(2):
+        # our own server loads in a few seconds; do not load Whisper for nothing meanwhile. One on another PC
+        # is either up already or off, so do not hold up a meeting for it.
+        for _ in range(45 if settings.on_this_pc(a["asr_url"]) else 3):
+            if ready := asr.ready() or self.stop.wait(2):
                 break
-        self.status("音声認識サーバーで文字起こしします" if asr.ready() else "音声認識サーバーが起動しません")
+        self.status("音声認識サーバーで文字起こしします" if ready else
+                    f"音声認識サーバー（{a['asr_url']}）に接続できません。Whisper で文字起こしします")
+        if not ready:
+            asr.wait_for_server()
         return asr
 
     def record(self, label, text):
@@ -228,7 +236,7 @@ class App:
 
     def wait_for_judge(self):
         """The server loads alongside Whisper (~20 s); report when it answers, even if no question came yet."""
-        while not self.stop.is_set() and self.judge_ok is None:
+        while not self.stop.is_set() and not self.judge_ok:
             try:
                 judge.probability(self.cfg["judge"]["url"], [], "準備確認")
             except OSError:
@@ -239,21 +247,16 @@ class App:
 
     def addressed_to_me(self, text):
         j = self.cfg["judge"]
-        if not j["url"]:
+        if not j["url"] or not self.judge_ok:  # wait_for_judge reports when it is up
             return is_question(text)
         context = self.meeting.recent(9)[:-1]  # the utterance itself was just recorded
         try:
             p = judge.probability(j["url"], context, text, self.cfg["my_name"])
-        except OSError as e:  # server still loading or down: keep answering with the old rules
-            if self.judge_ok is None:  # still loading: wait_for_judge reports when it is up
-                return is_question(text)
-            if self.judge_ok:
-                self.status(f"判定サーバーに接続できないため、文末で判定します: {e}", "error")
+        except OSError as e:  # down: answer with the old rules and poll, as a PC that is off costs 3 s per request
+            self.status(f"判定サーバーに接続できないため、文末で判定します: {e}", "error")
             self.judge_ok = False
+            threading.Thread(target=self.wait_for_judge, daemon=True).start()
             return is_question(text)
-        if self.judge_ok is not True:
-            self.status("判定サーバーで判定しています", self.idle_state())
-        self.judge_ok = True
         self.app_log.write(f"{dt.datetime.now():%H:%M:%S} judge {p:.3f} {text}\n")
         self.app_log.flush()
         return p >= j["threshold"]

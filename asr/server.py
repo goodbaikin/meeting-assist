@@ -1,7 +1,7 @@
 """Local speech server for meeting-assist: Haas-ja-v1.5 (ONNX Runtime, CPU) or Cohere Transcribe 2 (GPU).
 
 python asr/server.py haas --haas-repo <Haas-ASR checkout> --model <Haas-ja-v1.5-int8 dir> [--port 8766]
-python asr/server.py cohere [--model CohereLabs/cohere-transcribe-2.0] [--port 8766] [--hf-home D:\\hf]
+python asr/server.py cohere [--model CohereLabs/cohere-transcribe-2.0] [--host 0.0.0.0] [--port 8766] [--hf-home D:\\hf]
 POST /transcribe {"audio": base64 float32 16 kHz mono, "words": ["Gerrit=ゲリット", ...]} -> {"text": "..."}
 
 Haas: the model directory comes from third-intelligence/Haas-ja-v1.5-ONNX and the runner (ondevice.onnx)
@@ -25,6 +25,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("engine", choices=["haas", "cohere"])
 ap.add_argument("--model")
 ap.add_argument("--haas-repo")
+ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 serves other PCs; there is no login, so limit the port in the firewall")
 ap.add_argument("--port", type=int, default=8766)
 ap.add_argument("--mode", default="verbatim", help="Haas: verbatim keeps fillers, as the judge's training data does")
 ap.add_argument("--hf-home", help="Hugging Face cache, for when the app starts us without HF_HOME set")
@@ -83,4 +84,4 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()

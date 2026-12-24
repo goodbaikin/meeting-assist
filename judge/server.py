@@ -1,6 +1,6 @@
 """Local judge server for meeting-assist.
 
-python judge/server.py --adapter <dir> [--port 8765] [--bf16] [--hf-home D:\\hf]
+python judge/server.py --adapter <dir> [--host 0.0.0.0] [--port 8765] [--bf16] [--hf-home D:\\hf]
 POST /judge {"context": ["[相手] ...", "[自分] ..."], "text": "...", "me": "my name"} -> {"p": 0.93}
 """
 import argparse
@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--adapter")
+ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 serves other PCs; there is no login, so limit the port in the firewall")
 ap.add_argument("--port", type=int, default=8765)
 ap.add_argument("--bf16", action="store_true")
 ap.add_argument("--hf-home", help="Hugging Face cache, for when the app starts us without HF_HOME set")
@@ -40,4 +41,4 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()

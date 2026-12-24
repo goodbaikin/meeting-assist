@@ -3,6 +3,8 @@ import copy
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+from .settings import server_url
+
 FONT = "Yu Gothic UI"
 DEFAULT_DEVICE = "（既定のデバイス）"
 MODELS = ["large-v3-turbo", "kotoba-tech/kotoba-whisper-v2.0-faster", "large-v3"]
@@ -45,6 +47,12 @@ class SettingsTab:
         self.model = self._combo("認識モデル", a["model"], MODELS, editable=True)
         self.hint = self._entry("用語ヒント", a["hint"])
         self._note("指定すると認識精度が下がることがあります（実測 8.5% → 10.9%）")
+
+        self._section("サーバー（再起動後に反映）")
+        self.asr_url = self._entry("音声認識", a["asr_url"])
+        self.judge_url = self._entry("質問の判定", cfg["judge"]["url"])
+        self._note("127.0.0.1 ならこの PC で起動します。別の PC で動かすときは、その IP アドレスを入れます\n"
+                   "空にすると、音声認識は Whisper、質問の判定は文末の決まりを使います")
 
         self._section("ウィンドウ")
         self.theme = tk.StringVar(value=next(k for k, v in THEMES.items() if v == w["theme"]))
@@ -136,7 +144,11 @@ class SettingsTab:
         cfg["context_files"] = list(self.files.get(0, "end"))
         cfg["hermes"].update(base_url=self.base_url.get().strip(), profile=self.profile.get().strip())
         cfg["audio"].update(speaker=device(self.speaker.get()), mic=device(self.mic.get()),
-                            model=self.model.get().strip(), hint=self.hint.get().strip())
+                            model=self.model.get().strip(), hint=self.hint.get().strip(),
+                            asr_url=server_url(self.asr_url.get(), 8766))
+        cfg["judge"]["url"] = server_url(self.judge_url.get(), 8765)
+        self.asr_url.set(cfg["audio"]["asr_url"])
+        self.judge_url.set(cfg["judge"]["url"])
         cfg["window"].update(theme=THEMES[self.theme.get()], topmost=self.topmost.get(),
                              hide_from_capture=self.hide_capture.get(), close_to_tray=self.close_to_tray.get())
         self.message.config(text=self.on_save(cfg, self.api_key.get().strip()))

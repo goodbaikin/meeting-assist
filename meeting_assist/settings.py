@@ -2,6 +2,7 @@
 import copy
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 KEY_NAME = "MEETING_ASSIST_API_KEY"
 
@@ -34,6 +35,21 @@ def load(config_path, env_path):
     cfg = _merge(DEFAULTS, tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
     cfg["hermes"]["api_key"] = read_key(env_path)
     return cfg
+
+
+def server_url(text, port):
+    """A server address as typed: "192.168.1.30" or "host:8766" is enough; empty stays empty."""
+    text = text.strip().rstrip("/")
+    if not text:
+        return ""
+    if "://" not in text:
+        text = "http://" + text
+    return text if urlsplit(text).port else f"{text}:{port}"
+
+
+def on_this_pc(url):
+    """Whether the app has to start the server itself."""
+    return urlsplit(url).hostname in (None, "localhost", "127.0.0.1", "::1")
 
 
 def context_text(cfg):

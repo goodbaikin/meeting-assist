@@ -140,3 +140,15 @@ def test_settings_round_trip_keeps_key_out_of_config(tmp_path):
     assert again["context_files"] == ['C:\\notes\\a "b".md']
     assert again["hermes"]["profile"] == "work" and again["hermes"]["api_key"] == "new"
     assert env.read_text(encoding="utf-8").startswith("OTHER=1\n")
+
+
+def test_server_address_can_be_typed_short():
+    assert settings.server_url(" 192.168.1.30 ", 8766) == "http://192.168.1.30:8766"
+    assert settings.server_url("gpu-pc:9000/", 8766) == "http://gpu-pc:9000"
+    assert settings.server_url("http://127.0.0.1:8766", 8766) == "http://127.0.0.1:8766"
+    assert settings.server_url("  ", 8766) == ""
+
+
+def test_only_a_server_on_this_pc_is_started_by_the_app():
+    assert all(map(settings.on_this_pc, ("http://127.0.0.1:8766", "http://localhost:8765", "")))
+    assert not settings.on_this_pc("http://192.168.1.30:8766")
