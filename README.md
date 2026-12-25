@@ -141,6 +141,13 @@ rule; delete them). Measured on an RTX 5080 with
 the driver's share included, the judge takes 3.2 GB, Cohere 2B 4.6 GB and Nano
 1.4 GB (`-AsrModel CohereLabs/cohere-transcribe-2.0-nano`).
 
+`--q4` at the end of `asr_command` loads Cohere 2B in 4 bits (1.7 GB before the
+driver's share). On 375 utterances of a real meeting its text differed from the
+full 2B by 3.0%, Nano's by 14.4%, mostly for the worse. It sometimes repeats one
+word until the length limit; the server then transcribes the utterance again with
+repetition blocked. On an RTX 4070 SUPER shared with a running game it takes 1.5 s
+for 5 s of speech and 5 to 6 s for 23 s.
+
 ```powershell
 # Cohere Transcribe 2 (what setup_servers.ps1 configures)
 python asr\server.py cohere
